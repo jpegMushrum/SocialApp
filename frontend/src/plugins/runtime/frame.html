@@ -1,0 +1,101 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="x-dns-prefetch-control" content="off" />
+    <style>
+      body {
+        color-scheme: dark;
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        color: #eee;
+        padding: 6px 3px;
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      button,
+      input {
+        font: inherit;
+      }
+      img,
+      canvas,
+      video {
+        max-width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      // Static bootstrap. The source arrives after load and never becomes part of the frame URL.
+      window.addEventListener("message", function initialize(event) {
+        if (event.source !== parent || !event.ports[0]) return;
+        window.removeEventListener("message", initialize);
+        const port = event.ports[0];
+        const { html, css, js, menu } = event.data;
+        // Native events stop at the iframe. Only forward trusted gestures, never actions.
+        if (menu) {
+          window.addEventListener(
+            "contextmenu",
+            (event) => {
+              if (!event.isTrusted) return;
+              event.preventDefault();
+              port.postMessage({ type: "contextmenu", x: event.clientX, y: event.clientY });
+            },
+            true,
+          );
+          window.addEventListener(
+            "pointerdown",
+            (event) => {
+              if (event.isTrusted) port.postMessage({ type: "dismiss" });
+            },
+            true,
+          );
+        }
+        const fail = (message) => port.postMessage({ error: String(message).slice(0, 180) });
+        window.addEventListener("error", (event) => fail(event.message || "Ошибка JavaScript"));
+        window.addEventListener("unhandledrejection", (event) => fail(event.reason));
+        document.addEventListener(
+          "click",
+          (event) => {
+            if (event.target.closest("a, area")) event.preventDefault();
+          },
+          true,
+        );
+        document.addEventListener("submit", (event) => event.preventDefault(), true);
+        try {
+          const template = document.createElement("template");
+          template.innerHTML = html;
+          template.content
+            .querySelectorAll("meta, base, link, iframe, object, embed, script")
+            .forEach((el) => el.remove());
+          const style = document.createElement("style");
+          style.textContent = css;
+          document.head.append(style);
+          document.body.replaceChildren(template.content);
+          let pending = false;
+          const resize = () => {
+            if (pending) return;
+            pending = true;
+            requestAnimationFrame(() => {
+              pending = false;
+              port.postMessage({ height: Math.ceil(document.body.getBoundingClientRect().height) });
+            });
+          };
+          new ResizeObserver(resize).observe(document.body);
+          resize();
+          const script = document.createElement("script");
+          script.textContent = js;
+          document.body.append(script);
+        } catch (error) {
+          fail(error.message);
+        }
+      });
+    </script>
+  </body>
+</html>

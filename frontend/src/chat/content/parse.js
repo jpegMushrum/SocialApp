@@ -1,3 +1,5 @@
+import { readDocument } from "../../plugins/document.js";
+
 // Wire data is untrusted. Unknown formats must still be readable as plain text.
 function isAttachment(value) {
   return (
@@ -46,7 +48,8 @@ export function parseContent(content) {
   return { kind: "text", spans: [{ text: String(content ?? ""), styles: [] }] };
 }
 
-export function previewText(content) {
+export function previewText(content, type) {
+  if (type === "interactive") return readDocument(content)?.preview || "Интерактивное сообщение";
   const value = parseContent(content);
   switch (value.kind) {
     case "text":

@@ -1,0 +1,243 @@
+import {
+  chatItem,
+  composer,
+  createDirectChat,
+  expect,
+  messages,
+  openChat,
+  reloadSignedIn,
+  sendText,
+  showChats,
+  test,
+} from "./fixtures.js";
+
+const saved = "Избранное";
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const code = (page) => page.locator(".cm-content");
+const preview = (page) => page.frameLocator('iframe[title="Предпросмотр"]');
+const output = (page) => page.frameLocator(".message iframe");
+const template = (page, name) => page.locator(".plugin-grid button").filter({ hasText: name });
+
+async function openSaved(page) {
+  await showChats(page);
+  await openChat(page, saved);
+}
+
+async function source(page, tab, text) {
+  await page.getByRole("tab", { name: tab, exact: true }).click();
+  await code(page).press("ControlOrMeta+a");
+  await page.keyboard.insertText(text);
+}
+
+test("saved chat is pinned, private, unique and shared between the owner's devices", async ({ app }) => {
+  const owner = await app.createAccount("notes");
+  const peer = await app.createAccount("separate");
+  const page = await app.newPage(owner);
+  const second = await app.newPage(owner);
+  if (process.env.E2E_ENCRYPTED_WEB_CHAT === "true") {
+    await page.locator("#approve-device-btn").click();
+    await expect(second.locator("#device-pending-status")).toBeHidden();
+    await second.locator("#dismiss-sync-banner").click();
+  }
+  const other = await app.newPage(peer);
+  await createDirectChat(page, peer);
+  await Promise.all([openSaved(page), openSaved(second)]);
+  await expect(page.locator(".chat-name").first()).toHaveText(saved);
+  const id = await chatItem(page, saved).getAttribute("data-chat-id");
+  await expect(chatItem(second, saved)).toHaveAttribute("data-chat-id", id);
+  await sendText(page, "Private note");
+  await expect(messages(second)).toContainText("Private note");
+  await openChat(page, peer.username);
+  await expect(messages(page)).toHaveCount(0);
+  await expect(button(page, "Плагины")).toHaveCount(0);
+  await createDirectChat(page, { ...owner, displayName: saved });
+  await expect(chatItem(page, saved)).toHaveCount(1);
+  await expect(messages(page)).toContainText("Private note");
+  await expect(chatItem(page, saved).locator(".unread-badge")).toBeHidden();
+  const token = await other.evaluate(() => localStorage.getItem("access_token"));
+  const res = await other.request.get("/api/messenger/chats/" + id + "/messages", {
+    headers: { Authorization: "Bearer " + token },
+  });
+  expect(res.status()).toBe(403);
+});
+
+test("one saved document combines three templates, previews and survives reload", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("wave"), { viewport: { width: 1600, height: 900 } });
+  await openSaved(page);
+  await composer(page).fill("свет");
+  await composer(page).press("ControlOrMeta+a");
+  await button(page, "Плагины").click();
+  await template(page, "Волна").click();
+  await page.locator('input[type="range"]').first().press("End");
+  await button(page, "Применить").click();
+  await expect(page.locator(".plugin-library")).toHaveCount(0);
+  await expect(messages(page)).toHaveCount(0);
+  await expect(code(page)).toContainText("свет");
+  await page.keyboard.insertText(" рядом ");
+  for (const name of ["Счётчик", "Открытка"]) {
+    await button(page, "Плагины").click();
+    await template(page, name).click();
+    await button(page, "Применить").click();
+  }
+  await button(page, "Предпросмотр").click();
+  await expect(preview(page).locator("body")).toContainText("свет рядом Нравится");
+  await preview(page).locator("button").click();
+  await expect(preview(page).locator("b")).toHaveText("1");
+  await expect(preview(page).locator("section")).toContainText("С днём рождения!");
+  await button(page, "Отправить").click();
+  await expect(output(page).locator("b")).toHaveText("0");
+  await expect(chatItem(page, saved)).not.toContainText("getElementById");
+  if (process.env.E2E_ENCRYPTED_WEB_CHAT === "true") {
+    const id = await chatItem(page, saved).getAttribute("data-chat-id");
+    const token = await page.evaluate(() => localStorage.getItem("access_token"));
+    const res = await page.request.get("/api/messenger/chats/" + id + "/messages", {
+      headers: { Authorization: "Bearer " + token },
+    });
+    expect(await res.json()).toMatchObject([{ message_type: "interactive", encrypted_content: "e2ee" }]);
+  }
+  await reloadSignedIn(page);
+  await openSaved(page);
+  await expect(output(page).locator("span")).toHaveText("свет");
+  expect(
+    await output(page)
+      .locator("span")
+      .evaluate((el) => el.getAnimations()[0].effect.getTiming().duration),
+  ).toBe(200);
+  await output(page).locator("button").click();
+  await expect(output(page).locator("b")).toHaveText("1");
+  await expect(button(page, "Код в черновик")).toHaveCount(0);
+  await expect(button(page, "Свернуть")).toHaveCount(0);
+  await output(page).locator("button").click({ button: "right" });
+  await expect(page.locator("#msg-ctx-menu")).toBeInViewport({ ratio: 1 });
+  await button(page, "Свернуть").click();
+  await expect(messages(page).locator("iframe")).toHaveCount(0);
+  await expect(messages(page)).toContainText("свет рядом");
+  await messages(page).locator(".message-text").click({ button: "right" });
+  await button(page, "Показать").click();
+  await expect(output(page).locator("b")).toHaveText("0");
+  await messages(page).locator(".message-meta").click({ button: "right" });
+  await button(page, "Код в черновик").click();
+  await expect(code(page)).toContainText("<section");
+});
+
+// A frame can have a transparent computed background but still paint an opaque canvas.
+async function framePixel(frame) {
+  const png = await frame.screenshot();
+  return frame.page().evaluate(
+    async (bytes) => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+      const canvas = new OffscreenCanvas(1, 1);
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, image.width - 6, 6, 1, 1, 0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return "rgb(" + [r, g, b].join(", ") + ")";
+    },
+    [...png],
+  );
+}
+
+test("plugin background follows the bubble unless the document specifies a color", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("surface"), {
+    viewport: { width: 390, height: 800 },
+  });
+  await openSaved(page);
+  for (const css of ["", "body { background: #e46432; }"]) {
+    await button(page, "Редактор кода").click();
+    await source(page, "HTML", "<span>Test</span>");
+    if (css) await source(page, "CSS", css);
+    await button(page, "Отправить").click();
+    const bubble = messages(page).last().locator(".message-bubble");
+    const frame = bubble.locator("iframe");
+    await expect(frame.contentFrame().locator("span")).toHaveText("Test");
+    const expected = css
+      ? "rgb(228, 100, 50)"
+      : await bubble.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect.poll(() => framePixel(frame)).toBe(expected);
+    await frame.contentFrame().locator("span").click({ button: "right" });
+    await expect(page.locator("#msg-ctx-menu")).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#msg-ctx-menu")).toBeHidden();
+  }
+});
+
+test("source tabs, sandbox boundaries and literal text in a narrow viewport", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("source"), {
+    viewport: { width: 390, height: 844 },
+  });
+  await openSaved(page);
+  await expect(page.locator("#chat-list")).toBeHidden();
+  await button(page, "К списку чатов").click();
+  await expect(page.locator("#chat-list")).toBeVisible();
+  await expect(page.locator("#chat-main")).toBeHidden();
+  await openChat(page, saved);
+  await sendText(page, "<script>throw 1</script>");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await button(page, "Редактор кода").click();
+  await button(page, "Плагины").click();
+  await expect(page.locator(".plugin-library")).toBeInViewport({ ratio: 0.99 });
+  const panel = page.locator(".plugin-library");
+  const field = await code(page).boundingBox();
+  expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(field.y + field.height - 1);
+  await page.setViewportSize({ width: 1028, height: 720 });
+  await expect(page.locator("#chat-list")).toBeVisible();
+  await expect(button(page, "К списку чатов")).toBeHidden();
+  const wideField = await code(page).boundingBox();
+  expect((await panel.boundingBox()).x).toBeGreaterThanOrEqual(wideField.x + wideField.width - 1);
+  await page.setViewportSize({ width: 510, height: 720 });
+  await expect(page.locator("#chat-list")).toBeHidden();
+  await expect(button(page, "К списку чатов")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await template(page, "Волна").click();
+  await expect(button(page, "Применить")).toBeDisabled();
+  await button(page, "Закрыть плагины").click();
+  await source(page, "HTML", "<strong>Demo</strong>");
+  await source(page, "CSS", "strong { color: lime; }");
+  await source(
+    page,
+    "JavaScript",
+    `const out = document.querySelector("strong");
+    try { parent.document.title; } catch { out.textContent += " isolated"; }
+    try { localStorage.length; } catch { out.textContent += " private"; }
+    fetch("/api/auth/me").catch(() => out.textContent += " offline");`,
+  );
+  await button(page, "Предпросмотр").click();
+  await expect(preview(page).locator("strong")).toHaveText("Demo isolated private offline");
+  await expect(preview(page).locator("strong")).toHaveCSS("color", "rgb(0, 255, 0)");
+  await expect(button(page, "Отправить")).toBeInViewport({ ratio: 1 });
+  await button(page, "Отправить").click();
+  await expect(output(page).locator("strong")).toHaveText("Demo isolated private offline");
+  await expect(page.locator("#chat-messages iframe")).toHaveAttribute("sandbox", "allow-scripts");
+});
+
+test("a local template applies once, escapes text and remains editable as source", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("template"));
+  await openSaved(page);
+  await button(page, "Редактор кода").click();
+  await source(page, "HTML", '<em id="{{id}}">{{text}}</em>');
+  await source(page, "CSS", "#{{id}} { color: {{color}}; }");
+  await button(page, "Плагины").click();
+  await button(page, "+ Сохранить шаблон").click();
+  await page.getByLabel("Название шаблона").fill("Курсив");
+  await button(page, "Сохранить").click();
+  await expect(button(page, "Курсив")).toBeVisible();
+  await expect(messages(page)).toHaveCount(0);
+  await reloadSignedIn(page);
+  await openSaved(page);
+  await button(page, "Плагины").click();
+  await button(page, "Курсив").click();
+  await page.locator('.uniform input[type="text"]').fill("<strong>Привет</strong>");
+  await button(page, "Применить").click();
+  await expect(code(page)).not.toContainText("{{");
+  await expect(page.locator(".uniform")).toHaveCount(0);
+  await button(page, "Предпросмотр").click();
+  await expect(preview(page).locator("em")).toHaveText("<strong>Привет</strong>");
+  await expect(preview(page).locator("strong")).toHaveCount(0);
+  await button(page, "Закрыть предпросмотр").click();
+  await source(page, "JavaScript", "throw Error('error in my document')");
+  await button(page, "Предпросмотр").click();
+  await expect(page.locator(".plugin-error")).toContainText("error in my document");
+  await button(page, "Закрыть предпросмотр").click();
+  await source(page, "JavaScript", "document.querySelector('em').textContent = 'Готово'");
+  await button(page, "Отправить").click();
+  await expect(output(page).locator("em")).toHaveText("Готово");
+});

@@ -7,7 +7,7 @@ test("direct chat opens once, delivers literal multiline text and reloads in ord
   const [alice, bob] = await Promise.all([app.createAccount("alice"), app.createAccount("bob")]);
   const [sender, recipient] = await Promise.all([app.newPage(alice), app.newPage(bob)]);
   await showChats(recipient);
-  await expect(recipient.locator("#chat-list")).toContainText("No chats yet");
+  await expect(recipient.locator("#chat-list .chat-name")).toHaveText(["Избранное"]);
   await createDirectChat(sender, bob);
   await expect(sender.locator("#chat-messages")).toContainText("No messages yet");
 
@@ -79,6 +79,7 @@ test("typing, unread and read indicators, message context menu and deletion", as
   await message(recipient, deletedText).locator(".message-bubble").click({ button: "right" });
   const recipientMenu = recipient.locator("#msg-ctx-menu");
   await expect(recipientMenu).toBeVisible();
+  await expect(recipientMenu.locator(".ctx-item")).toHaveCount(1);
   await expect(recipientMenu.getByText("Delete for everyone", { exact: true })).toHaveCount(0);
   await recipientMenu.getByText("Copy text", { exact: true }).click();
   await expect.poll(() => recipient.evaluate(() => navigator.clipboard.readText())).toBe(deletedText);

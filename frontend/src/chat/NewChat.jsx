@@ -14,8 +14,7 @@ export default function NewChat({ start, close }) {
   async function lookup() {
     if (!username.trim()) throw new Error("Enter a username");
     const profile = await users.profile(encodeURIComponent(username.trim()));
-    if (profile.id === user.id)
-      throw new Error(group ? "You're already in the group" : "You can't chat with yourself");
+    if (group && profile.id === user.id) throw new Error("You're already in the group");
     if (group && members.some((m) => m.id === profile.id)) throw new Error("Already added");
     return profile;
   }

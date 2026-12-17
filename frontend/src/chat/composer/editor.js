@@ -3,7 +3,7 @@ import { loadGoogleFont, sizes } from "../content/styles.js";
 
 // The browser owns only the children of the contenteditable field. Never copy
 // arbitrary HTML from the clipboard or editor into the serialized message.
-export function serializeDraft(root) {
+function draftSpans(root) {
   const spans = [];
   function visit(node, inherited) {
     if (node.nodeType === Node.TEXT_NODE || node.nodeName === "IMG" || node.nodeName === "BR") {
@@ -20,6 +20,17 @@ export function serializeDraft(root) {
     node.childNodes.forEach((child) => visit(child, styles));
   }
   visit(root, []);
+  return spans;
+}
+
+export function plainText(root) {
+  return draftSpans(root)
+    .map((span) => span.t)
+    .join("");
+}
+
+export function serializeDraft(root) {
+  const spans = draftSpans(root);
   return spans.some((span) => span.t.trim()) ? JSON.stringify(spans) : null;
 }
 

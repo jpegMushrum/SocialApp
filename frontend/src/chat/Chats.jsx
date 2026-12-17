@@ -8,6 +8,7 @@ import NewChat from "./NewChat.jsx";
 import Conversation from "./Conversation.jsx";
 
 function conversationInfo(chat, userId) {
+  if (chat.is_saved) return { ...chat, title: "Избранное" };
   const other = !chat.is_group && chat.members.find((member) => member.user_id !== userId);
   const title = chat.is_group ? chat.name || "Group Chat" : other?.display_name || other?.username || "Chat";
   return { ...chat, title, other };
@@ -81,11 +82,16 @@ function useChatList(client, userId) {
 function ChatItem({ chat, active, select }) {
   const last = chat.last_message;
   const count = active ? 0 : chat.unread_count;
-  const preview = last ? last.sender_username + ": " + previewText(last.content) : "No messages yet";
+  const preview = last
+    ? (chat.is_saved ? "" : last.sender_username + ": ") + previewText(last.content, last.message_type)
+    : chat.is_saved
+      ? "Заметки и плагины"
+      : "No messages yet";
   return (
     <div
       className={"chat-item" + (active ? " chat-item-active" : "")}
       data-chat-id={chat.id}
+      data-saved={chat.is_saved || undefined}
       onClick={select}
       role="button"
       tabIndex={0}
@@ -95,6 +101,7 @@ function ChatItem({ chat, active, select }) {
     >
       <div className="chat-item-row">
         <div className="chat-name">
+          {chat.is_saved && <span className="saved-mark" aria-hidden="true" />}
           <Text text={chat.title} />
         </div>
         <span className={"unread-badge" + (count ? " visible" : "")}>{count > 99 ? "99+" : count}</span>
@@ -121,7 +128,7 @@ export default function Chats({ chatId }) {
   }
 
   return (
-    <div className="chat-layout">
+    <div className="chat-layout" data-open={!!conversation && !!chat.client}>
       <div className="chat-sidebar">
         <div className="chat-sidebar-header">
           <h3>Chats</h3>
@@ -170,6 +177,7 @@ export default function Chats({ chatId }) {
             key={selected.key}
             chat={conversation}
             client={chat.client}
+            back={() => setSelected({ key: selected.key + 1 })}
             revision={chat.historyRevision}
           />
         ) : (

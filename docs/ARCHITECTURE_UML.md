@@ -331,7 +331,7 @@ sequenceDiagram
 
 ## 9. Данные PostgreSQL
 
-**Социальные функции и веб-чат** (миграции `0001` и `0002`)
+**Социальные функции и веб-чат** (миграции `0001`, `0002` и `0007`)
 
 ```mermaid
 erDiagram
@@ -342,6 +342,7 @@ erDiagram
     USERS ||--o{ POST_LIKES : likes
     POSTS ||--o{ POST_LIKES : receives
     CHATS ||--o{ CHAT_MEMBERS : contains
+    USERS |o--o| CHATS : saved_messages
     USERS ||--o{ CHAT_MEMBERS : joins
     CHATS ||--o{ MESSAGES : contains
     USERS ||--o{ MESSAGES : sends
@@ -379,6 +380,7 @@ erDiagram
     }
     CHATS {
       uuid id PK
+      uuid saved_owner_id FK, UK
       boolean is_group
       string name
     }

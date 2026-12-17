@@ -1,10 +1,13 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
+import { emptySource, escapeText } from "../../plugins/document.js";
 import { useOutsideClick, useSession } from "../../shared/hooks.js";
 import { formatFileSize, prepareAttachment, sendDraft } from "../content/attachments.js";
 import { Emoji } from "../../shared/Emoji.jsx";
-import { convertEmoji, selectionIn, serializeDraft, undoShortcode } from "./editor.js";
+import { convertEmoji, plainText, selectionIn, serializeDraft, undoShortcode } from "./editor.js";
 import FormatMenu from "./FormatMenu.jsx";
 import EmojiPicker from "./EmojiPicker.jsx";
+
+const DocumentComposer = lazy(() => import("../../plugins/editor/DocumentComposer.jsx"));
 
 function AttachButton({ disabled, add }) {
   const button = useRef(null);
@@ -96,7 +99,7 @@ function Tray({ items, remove }) {
   );
 }
 
-export default function Composer({ client, chat, disabled }) {
+export default function Composer({ client, chat, disabled, draft, setDraft }) {
   const { toast } = useSession();
   const [items, setItems] = useState([]);
   const [preparing, setPreparing] = useState(false);
@@ -105,6 +108,35 @@ export default function Composer({ client, chat, disabled }) {
   const caret = useRef(null);
   const conversion = useRef(null);
   const lastTyped = useRef(0);
+
+  function openSource(library) {
+    if (items.length) return toast("Сначала отправьте или уберите вложения");
+    const root = editor.current;
+    const html = escapeText(plainText(root));
+    const selected = selectionIn(root) ?? caret.current;
+    let from = html.length;
+    let to = from;
+    if (selected && root.contains(selected.commonAncestorContainer)) {
+      const before = selected.cloneRange();
+      before.setStart(root, 0);
+      before.setEnd(selected.startContainer, selected.startOffset);
+      from = escapeText(plainText(before.cloneContents())).length;
+      to = from + escapeText(plainText(selected.cloneContents())).length;
+    }
+    setDraft({ source: { ...emptySource, html }, range: { from, to }, library, fromText: true });
+  }
+
+  function clearText() {
+    editor.current.replaceChildren();
+    caret.current = conversion.current = null;
+  }
+
+  async function sendDocument(content) {
+    await client.publish(chat, content, "interactive");
+    if (!editor.current) return;
+    if (draft.fromText) clearText();
+    setDraft(null);
+  }
 
   async function add(files, kind) {
     setPreparing(true);
@@ -151,8 +183,7 @@ export default function Composer({ client, chat, disabled }) {
       await sendDraft(items, text, (content, type) => client.publish(chat, content, type), remove);
       if (!field.isConnected) return;
       setItems([]);
-      field.replaceChildren();
-      caret.current = conversion.current = null;
+      clearText();
     } catch (error) {
       toast(error.message || "Failed to send message");
     } finally {
@@ -163,8 +194,18 @@ export default function Composer({ client, chat, disabled }) {
 
   return (
     <>
-      <Tray items={items} remove={remove} />
-      <form className="chat-input" id="chat-input-form" onSubmit={submit}>
+      {draft && (
+        <Suspense fallback={<div className="chat-status">Открываем редактор…</div>}>
+          <DocumentComposer
+            draft={draft}
+            cancel={() => setDraft(null)}
+            send={sendDocument}
+            disabled={disabled}
+          />
+        </Suspense>
+      )}
+      {!draft && <Tray items={items} remove={remove} />}
+      <form className="chat-input" id="chat-input-form" hidden={!!draft} onSubmit={submit}>
         <AttachButton disabled={disabled || sending || preparing} add={add} />
         <div
           id="chat-input"
@@ -174,7 +215,7 @@ export default function Composer({ client, chat, disabled }) {
           role="textbox"
           aria-label="Message"
           aria-multiline="true"
-          data-placeholder="Type a message..."
+          data-placeholder={chat.is_saved ? "Сообщение" : "Type a message..."}
           onInput={input}
           onKeyDown={keydown}
           onBlur={() => {
@@ -186,12 +227,38 @@ export default function Composer({ client, chat, disabled }) {
             document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
           }}
         />
-        <EmojiPicker editor={editor} caret={caret} disabled={disabled || sending} />
+        {chat.is_saved && (
+          <button
+            className="source-open"
+            type="button"
+            aria-label="Редактор кода"
+            title="Редактор кода"
+            disabled={disabled || sending || preparing}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => openSource(false)}
+          >
+            &lt;/&gt;
+          </button>
+        )}
+        {chat.is_saved && (
+          <button
+            className="plugin-toggle"
+            type="button"
+            aria-label="Плагины"
+            title="Плагины"
+            disabled={disabled || sending || preparing}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => openSource(true)}
+          >
+            P
+          </button>
+        )}
+        {!draft && <EmojiPicker editor={editor} caret={caret} disabled={disabled || sending} />}
         <button className="btn" type="submit" disabled={disabled || sending || preparing}>
           {sending && items.length ? "Uploading…" : "Send"}
         </button>
       </form>
-      <FormatMenu editor={editor} />
+      {!draft && <FormatMenu editor={editor} />}
     </>
   );
 }

@@ -11,6 +11,34 @@ pub struct MessengerRepo;
 impl MessengerRepo {
     // ─── Chats ───
 
+    pub async fn saved_chat(pool: &PgPool, owner: Uuid) -> AppResult<ChatRow> {
+        // The unique constraint serializes first use on multiple devices.
+        // Publish the chat and its only member together.
+        let mut tx = pool.begin().await?;
+        let created = sqlx::query_as::<_, ChatRow>(
+            "INSERT INTO chats (saved_owner_id) VALUES ($1) \
+             ON CONFLICT (saved_owner_id) DO NOTHING RETURNING *",
+        )
+        .bind(owner)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let chat = if let Some(chat) = created {
+            sqlx::query("INSERT INTO chat_members (chat_id, user_id, role) VALUES ($1, $2, 'admin')")
+                .bind(chat.id)
+                .bind(owner)
+                .execute(&mut *tx)
+                .await?;
+            chat
+        } else {
+            sqlx::query_as("SELECT * FROM chats WHERE saved_owner_id = $1")
+                .bind(owner)
+                .fetch_one(&mut *tx)
+                .await?
+        };
+        tx.commit().await?;
+        Ok(chat)
+    }
+
     pub async fn create_chat(
         pool: &PgPool,
         name: Option<&str>,
@@ -50,7 +78,7 @@ impl MessengerRepo {
             SELECT c.* FROM chats c
             JOIN chat_members cm ON cm.chat_id = c.id
             WHERE cm.user_id = $1
-            ORDER BY c.created_at DESC
+            ORDER BY (c.saved_owner_id IS NOT NULL) DESC, c.created_at DESC
             "#,
         )
         .bind(user_id)
@@ -89,6 +117,7 @@ impl MessengerRepo {
             r#"
             SELECT c.* FROM chats c
             WHERE c.is_group = FALSE
+              AND c.saved_owner_id IS NULL AND $1 <> $2
               AND EXISTS (SELECT 1 FROM chat_members WHERE chat_id = c.id AND user_id = $1)
               AND EXISTS (SELECT 1 FROM chat_members WHERE chat_id = c.id AND user_id = $2)
             "#,
