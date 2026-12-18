@@ -8,6 +8,7 @@ import { css } from "@codemirror/lang-css";
 import { javascript } from "@codemirror/lang-javascript";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { completionExtensions } from "./completions.js";
+import { markIssue, syntaxIssue } from "./diagnostics.js";
 
 const languages = { html, css, js: javascript };
 export const tabs = { html: "HTML", css: "CSS", js: "JavaScript" };
@@ -35,6 +36,7 @@ function createBuffer(name, { doc, selection }, extensions) {
 export default function SourceEditor({ ref, draft, tab, recovery, onEditorError }) {
   const host = useRef(null);
   const instance = useRef(null);
+  const onChange = useRef(null);
 
   useLayoutEffect(() => {
     const { source, range } = draft;
@@ -56,6 +58,7 @@ export default function SourceEditor({ ref, draft, tab, recovery, onEditorError 
         EditorView.exceptionSink.of(onEditorError),
         EditorView.updateListener.of(({ state, docChanged, selectionSet }) => {
           if (docChanged || selectionSet) remember(name, state);
+          if (docChanged) onChange.current?.();
         }),
       ]);
     }
@@ -79,6 +82,15 @@ export default function SourceEditor({ ref, draft, tab, recovery, onEditorError 
   useImperativeHandle(
     ref,
     () => ({
+      focus: () => instance.current.view.focus(),
+      syntaxIssue: () => syntaxIssue(instance.current.buffers),
+      markIssue: (issue) => markIssue(instance.current, issue),
+      subscribe(listener) {
+        onChange.current = listener;
+        return () => {
+          onChange.current = null;
+        };
+      },
       snapshot() {
         const { buffers, current, view } = instance.current;
         buffers[current] = view.state;
@@ -106,6 +118,7 @@ export default function SourceEditor({ ref, draft, tab, recovery, onEditorError 
         }
         view.setState(buffers[current]);
         view.focus();
+        onChange.current?.();
       },
     }),
     [],

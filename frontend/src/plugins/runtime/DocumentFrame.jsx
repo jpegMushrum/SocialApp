@@ -16,7 +16,13 @@ const denied = [
   .map((feature) => feature + " 'none'")
   .join("; ");
 
-export default function DocumentFrame({ source, title = "Интерактивное сообщение", onMenu }) {
+export default function DocumentFrame({
+  source,
+  title = "Интерактивное сообщение",
+  onMenu,
+  onReady,
+  onError,
+}) {
   const [height, setHeight] = useState(42);
   const [error, setError] = useState("");
   const channel = useRef(null);
@@ -24,15 +30,23 @@ export default function DocumentFrame({ source, title = "Интерактивн�
   useEffect(() => () => channel.current?.close(), []);
 
   function start(event) {
+    function fail(message, line, column) {
+      channel.current?.close();
+      if (onError) onError({ message, line, column });
+      else setError(message);
+    }
+
     // A second load indicates navigation. Never resend private content to a new document.
     if (channel.current) {
-      channel.current.close();
-      setError("Переход из документа запрещён");
+      const message = "Переход из документа запрещён";
+      setError(message);
+      fail(message);
       return;
     }
     const { port1, port2 } = new MessageChannel();
     channel.current = port1;
     const frame = event.currentTarget;
+    let ready = false;
     port1.onmessage = ({ data }) => {
       if (onMenu && data?.type === "contextmenu") {
         const { x, y } = data;
@@ -43,16 +57,24 @@ export default function DocumentFrame({ source, title = "Интерактивн�
       } else if (onMenu && data?.type === "dismiss") {
         onMenu(null);
       } else if (typeof data?.error === "string") {
-        port1.close();
-        setError(data.error.slice(0, 180) || "Ошибка JavaScript");
+        fail(
+          data.error.slice(0, 180) || "Ошибка JavaScript",
+          Number.isSafeInteger(data.line) && data.line > 0 ? data.line : undefined,
+          Number.isSafeInteger(data.column) && data.column > 0 ? data.column : undefined,
+        );
       } else if (Number.isFinite(data?.height)) {
         setHeight(Math.max(36, Math.min(380, data.height)));
+        if (!ready) {
+          ready = true;
+          onReady?.();
+        }
       }
     };
     const { html, css, js } = source;
     frame.contentWindow.postMessage({ html, css, js, menu: Boolean(onMenu) }, "*", [port2]);
   }
 
+  if (error && onError) return null;
   if (error)
     return (
       <div role="alert" className="plugin-error">

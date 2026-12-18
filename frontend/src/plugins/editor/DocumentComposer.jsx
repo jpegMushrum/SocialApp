@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import SourceEditor, { tabs } from "./SourceEditor.jsx";
 import Library from "./Library.jsx";
-import DocumentFrame from "../runtime/DocumentFrame.jsx";
-import { serializeDocument } from "../document.js";
+import LivePreview from "./LivePreview.jsx";
+import IssueText from "../IssueText.jsx";
+import useDraftCheck from "./useDraftCheck.js";
 import { useSession } from "../../shared/hooks.js";
 
 export default function DocumentComposer({ draft, cancel, send, disabled, recovery, onEditorError }) {
@@ -10,15 +11,17 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
   const editor = useRef(null);
   const [tab, setTab] = useState(() => recovery.current?.tab ?? "html");
   const [library, setLibrary] = useState(() => draft.library && !recovery.current);
-  const [preview, setPreview] = useState(null);
+  const [preview, setPreview] = useState(false);
   const [sending, setSending] = useState(false);
   const [discard, setDiscard] = useState(false);
+  const { checked, issue, setRuntime, contentToSend } = useDraftCheck(editor, preview);
+  const canSend = !disabled && !sending && !!checked && !checked.issue;
 
   useEffect(() => {
     function escape(event) {
       if (event.key === "Escape" && !event.defaultPrevented) {
         setLibrary(false);
-        setPreview(null);
+        setPreview(false);
         setDiscard(false);
       }
     }
@@ -28,14 +31,8 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
 
   function togglePreview() {
     setLibrary(false);
-    if (preview) return setPreview(null);
-    const { source } = editor.current.snapshot();
-    try {
-      serializeDocument(source);
-      setPreview(source);
-    } catch (error) {
-      toast(error.message);
-    }
+    setPreview(!preview);
+    editor.current.focus();
   }
 
   function apply(insertion, snapshot) {
@@ -56,9 +53,10 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
   }
 
   async function submit() {
-    if (disabled || sending) return;
+    if (!canSend) return;
     try {
-      const content = serializeDocument(editor.current.snapshot().source);
+      const content = contentToSend();
+      if (!content) return;
       setSending(true);
       await send(content);
     } catch (error) {
@@ -71,20 +69,7 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
     <>
       <section className="document-composer" aria-label="Редактор сообщения">
         {preview && (
-          <section className="document-preview">
-            <div className="plugin-heading">
-              <h3>Предпросмотр</h3>
-              <button
-                type="button"
-                className="plugin-icon"
-                aria-label="Закрыть предпросмотр"
-                onClick={togglePreview}
-              >
-                ×
-              </button>
-            </div>
-            <DocumentFrame source={preview} title="Предпросмотр" />
-          </section>
+          <LivePreview checked={checked} issue={issue} onError={setRuntime} close={togglePreview} />
         )}
         <div className="document-actions">
           <button
@@ -97,10 +82,10 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
           >
             ←
           </button>
-          <button type="button" className="preview-tab" aria-expanded={!!preview} onClick={togglePreview}>
+          <button type="button" className="preview-tab" aria-expanded={preview} onClick={togglePreview}>
             Предпросмотр
           </button>
-          <button type="button" className="btn btn-sm" disabled={disabled || sending} onClick={submit}>
+          <button type="button" className="btn btn-sm" disabled={!canSend} onClick={submit}>
             Отправить
           </button>
         </div>
@@ -135,14 +120,19 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
             title="Плагины"
             aria-expanded={library}
             onClick={() => {
-              setPreview(null);
+              setPreview(false);
               setLibrary(!library);
             }}
           >
             P
           </button>
         </div>
-        <div inert={sending || !!preview || discard}>
+        {!preview && issue && Object.values(checked.source).some((part) => part.trim()) && (
+          <div className="plugin-error source-error" role="alert">
+            <IssueText issue={issue} language={tabs[issue.tab]} />
+          </div>
+        )}
+        <div inert={sending || discard}>
           <SourceEditor
             ref={editor}
             draft={draft}

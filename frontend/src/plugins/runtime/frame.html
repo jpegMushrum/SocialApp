@@ -59,8 +59,11 @@
             true,
           );
         }
-        const fail = (message) => port.postMessage({ error: String(message).slice(0, 180) });
-        window.addEventListener("error", (event) => fail(event.message || "Ошибка JavaScript"));
+        const fail = (message, line, column) =>
+          port.postMessage({ error: String(message).slice(0, 180), line, column });
+        window.addEventListener("error", (event) =>
+          fail(event.message || "Ошибка JavaScript", event.lineno, event.colno),
+        );
         window.addEventListener("unhandledrejection", (event) => fail(event.reason));
         document.addEventListener(
           "click",
@@ -81,29 +84,27 @@
           document.head.append(style);
           document.body.replaceChildren(template.content);
           const { body, documentElement: root } = document;
-          let pending = false;
-          const resize = () => {
-            if (pending) return;
-            pending = true;
-            requestAnimationFrame(() => {
-              pending = false;
-              // The root box includes body margins and can shrink below the current iframe height.
-              let height = root.getBoundingClientRect().height;
-              if (getComputedStyle(body).overflowY === "hidden") {
-                height += Math.max(0, body.scrollHeight - body.clientHeight);
-                // Absolutely positioned content can overflow the viewport without resizing body.
-                if (root.scrollHeight > root.clientHeight) height = Math.max(height, root.scrollHeight);
-              }
-              port.postMessage({ height: Math.ceil(height) });
-            });
+          let previousHeight;
+          const reportSize = () => {
+            // The root box includes body margins and can shrink below the current iframe height.
+            let height = root.getBoundingClientRect().height;
+            if (getComputedStyle(body).overflowY === "hidden") {
+              height += Math.max(0, body.scrollHeight - body.clientHeight);
+              // Absolutely positioned content can overflow the viewport without resizing body.
+              if (root.scrollHeight > root.clientHeight) height = Math.max(height, root.scrollHeight);
+            }
+            height = Math.ceil(height);
+            if (height !== previousHeight) port.postMessage({ height });
+            previousHeight = height;
           };
-          const observer = new ResizeObserver(resize);
+          const observer = new ResizeObserver(reportSize);
           observer.observe(root);
           observer.observe(body);
-          resize();
           const script = document.createElement("script");
           script.textContent = js;
           document.body.append(script);
+          // Hidden previews can miss animation frames. Signal readiness after the script's first task.
+          setTimeout(reportSize, 0);
         } catch (error) {
           fail(error.message);
         }

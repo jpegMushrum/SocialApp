@@ -61,6 +61,8 @@
 .plugin-heading h3 { font-size: 15px; }
 .plugin-frame { display: block; width: 100%; border: 0; background: transparent; }
 .plugin-error { color: #fca5a5; font-size: 13px; overflow-wrap: anywhere; }
+.message-runtime-error { display: grid; justify-items: start; gap: 10px; padding: 4px 0; line-height: 1.45; }
+.message-runtime-error .plugin-error > div { margin-top: 4px; color: var(--text); }
 .message[data-interactive] { width: min(94%, 520px); max-width: 100%; }
 .message[data-interactive] .message-bubble {
   width: 100%;
@@ -81,6 +83,8 @@
 }
 .document-actions .plugin-icon { margin-right: auto; }
 .document-actions .btn { margin-bottom: 5px; }
+.document-actions .btn:disabled { opacity: .5; cursor: not-allowed; }
+.source-error { background: var(--surface); padding: 6px 12px; line-height: 1.4; max-height: 4em; overflow-y: auto; }
 .preview-tab {
   background: var(--surface);
   color: #c1c2d2;
@@ -137,6 +141,9 @@
   border-radius: 12px;
   box-shadow: 0 10px 40px #0009;
 }
+.document-preview .plugin-error { margin: 6px 0; line-height: 1.45; }
+.document-preview .plugin-error div { color: #b6b6c6; }
+.preview-pending { position: absolute; inset: 0 14px; visibility: hidden; overflow: hidden; }
 .discard-source { justify-content: flex-end; flex-wrap: wrap; }
 .plugin-library {
   position: absolute;

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import DocumentFrame from "./DocumentFrame.jsx";
+import IssueText from "../IssueText.jsx";
 
 export default function SavedDocument({ source, onMenu }) {
   const root = useRef(null);
   const [visible, setVisible] = useState(false);
   const [height, setHeight] = useState(46);
+  const [error, setError] = useState(null);
   useEffect(() => {
     const element = root.current;
     const observer = new IntersectionObserver(
@@ -20,7 +22,23 @@ export default function SavedDocument({ source, onMenu }) {
 
   return (
     <div className="saved-surface" ref={root} style={{ minHeight: visible ? undefined : height }}>
-      {visible ? <DocumentFrame source={source} onMenu={onMenu} /> : source.preview}
+      {error ? (
+        <div className="message-runtime-error">
+          <div className="plugin-error" role="alert">
+            <strong>Ошибка выполнения</strong>
+            <div>
+              <IssueText issue={error} language="JavaScript" />
+            </div>
+          </div>
+          <button type="button" className="btn btn-sm btn-outline" onClick={() => setError(null)}>
+            Перезапустить
+          </button>
+        </div>
+      ) : visible ? (
+        <DocumentFrame source={source} onMenu={onMenu} onError={setError} />
+      ) : (
+        source.preview
+      )}
     </div>
   );
 }

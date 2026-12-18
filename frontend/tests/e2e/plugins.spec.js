@@ -239,6 +239,152 @@ test("source tabs, sandbox boundaries and literal text in a narrow viewport", as
   await expect(page.locator("#chat-messages iframe")).toHaveAttribute("sandbox", "allow-scripts");
 });
 
+test("send checks all three tabs without running the draft or opening preview", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("static"));
+  await openSaved(page);
+  await button(page, "Редактор кода").click();
+  const send = button(page, "Отправить");
+  const error = page.locator(".document-composer [role=alert]");
+  await source(page, "HTML", "<b>Работает</b>");
+  await expect(send).toBeEnabled();
+  await source(page, "HTML", "<b>Ошибка</i>");
+  await expect(send).toBeDisabled();
+  await expect(error).toContainText("HTML");
+  await expect(page.locator(".cm-lintRange-error")).toBeVisible();
+  await source(page, "HTML", "<b>Работает</b>");
+  await expect(send).toBeEnabled();
+  await source(page, "CSS", "b { color: red;");
+  await page.getByRole("tab", { name: "JavaScript" }).click();
+  await expect(error).toContainText("CSS");
+  await expect(send).toBeDisabled();
+  await source(page, "CSS", "b { color: red; }");
+  await source(page, "JavaScript", "const value = 1;\nconst value = 2;");
+  await expect(error).toContainText("JavaScript — строка 2");
+  await expect(send).toBeDisabled();
+  await button(page, "Предпросмотр").click();
+  await expect(send).toBeDisabled();
+  await button(page, "Закрыть предпросмотр").click();
+  await expect(send).toBeDisabled();
+  await expect(page.locator(".cm-lintRange-error")).toBeVisible();
+  await source(page, "JavaScript", "document.querySelector('b').textContent = 'Готово'");
+  await expect(send).toBeEnabled();
+  await expect(error).toHaveCount(0);
+  await expect(page.locator(".document-composer iframe")).toHaveCount(0);
+  await expect(messages(page)).toHaveCount(0);
+  await send.click();
+  await expect(output(page).locator("b")).toHaveText("Готово");
+});
+
+test("runtime errors stop only the affected message and restart from its original source", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("restart"), {
+    viewport: { width: 390, height: 800 },
+  });
+  await openSaved(page);
+  await button(page, "Редактор кода").click();
+  await source(page, "HTML", "<button id='count'>0</button><button id='fail'>Ошибка</button>");
+  await source(
+    page,
+    "JavaScript",
+    [
+      "const count = document.querySelector('#count');",
+      "count.onclick = () => ++count.textContent;",
+      "document.querySelector('#fail').onclick = () => { throw Error('button failed') };",
+      "count.ondblclick = () => Promise.reject(new Error('promise failed'));",
+    ].join("\n"),
+  );
+  await button(page, "Отправить").click();
+  const message = messages(page).first();
+  const id = await message.getAttribute("data-message-id");
+  const count = output(page).locator("#count");
+  const alert = message.getByRole("alert");
+  const restart = message.getByRole("button", { name: "Перезапустить" });
+  await count.click();
+  await expect(count).toHaveText("1");
+  await output(page).locator("#fail").click();
+  await expect(alert).toContainText("Ошибка выполнения");
+  await expect(alert).toContainText("button failed");
+  await expect(alert).toContainText("строка 3");
+  await expect(message.locator("iframe")).toHaveCount(0);
+  await restart.click();
+  await expect(count).toHaveText("0");
+  await expect(alert).toHaveCount(0);
+  await count.dblclick();
+  await expect(alert).toContainText("promise failed");
+  await restart.click();
+  await expect(count).toHaveText("0");
+  await expect(message.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
+  await expect(message).toHaveAttribute("data-message-id", id);
+  await expect(messages(page)).toHaveCount(1);
+});
+
+test("live preview keeps typing focus and recovers from syntax errors in each tab", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("live"), { viewport: { width: 390, height: 800 } });
+  await openSaved(page);
+  await button(page, "Редактор кода").click();
+  await button(page, "Предпросмотр").click();
+  const error = page.locator(".document-preview [role=alert]");
+  const mark = page.locator(".cm-lintRange-error");
+  await expect(error).toContainText("Добавьте HTML или JavaScript");
+  await expect(code(page)).toBeFocused();
+  await page.keyboard.insertText("<b>Первый</b>");
+  await expect(preview(page).locator("b")).toHaveText("Первый");
+  await expect(code(page)).toBeFocused();
+  await source(page, "HTML", "<b>Второй</i>");
+  await expect(error).toContainText("HTML");
+  await expect(mark).toBeVisible();
+  await expect(preview(page).locator("b")).toHaveText("Первый");
+  await source(page, "HTML", "<b>Второй");
+  await expect(error).toContainText("Пропущен закрывающий тег </b>");
+  await expect(preview(page).locator("b")).toHaveText("Первый");
+  await source(page, "HTML", "<b>Второй</b>");
+  await expect(preview(page).locator("b")).toHaveText("Второй");
+  await expect(error).toHaveCount(0);
+  await expect(mark).toHaveCount(0);
+  await source(page, "CSS", "b { color: red;");
+  await expect(error).toContainText("CSS");
+  await expect(mark).toBeVisible();
+  await page.keyboard.insertText(" }");
+  await expect(preview(page).locator("b")).toHaveCSS("color", "rgb(255, 0, 0)");
+  await source(page, "JavaScript", "const value = 5;\nconst = 2;");
+  await expect(error).toContainText("JavaScript — строка 2");
+  await expect(mark).toBeVisible();
+  await source(page, "JavaScript", "document.querySelector('b').textContent = 'Готово'");
+  await expect(preview(page).locator("b")).toHaveText("Готово");
+  await expect(error).toHaveCount(0);
+  await expect(code(page)).toBeFocused();
+  await button(page, "Закрыть предпросмотр").click();
+  await expect(page.locator(".document-preview")).toHaveCount(0);
+  await expect(messages(page)).toHaveCount(0);
+});
+
+test("a failing script leaves the previous interactive preview running", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("livejs"));
+  await openSaved(page);
+  await button(page, "Редактор кода").click();
+  await source(page, "HTML", "<button>0</button>");
+  await source(
+    page,
+    "JavaScript",
+    "const b = document.querySelector('button'); b.onclick = () => ++b.textContent;",
+  );
+  await button(page, "Предпросмотр").click();
+  const counter = preview(page).locator("button");
+  await counter.click();
+  await expect(counter).toHaveText("1");
+  await source(page, "JavaScript", "document.body.replaceChildren();\nthrow Error('preview failed')");
+  const error = page.locator(".document-preview [role=alert]");
+  await expect(error).toContainText("preview failed");
+  await expect(button(page, "Отправить")).toBeEnabled();
+  await expect(error).toContainText("строка 2");
+  await expect(counter).toHaveText("1");
+  await counter.click();
+  await expect(counter).toHaveText("2");
+  await source(page, "JavaScript", "document.querySelector('button').textContent = 3");
+  await expect(counter).toHaveText("3");
+  await expect(error).toHaveCount(0);
+  await expect(page.locator(".document-preview iframe")).toHaveCount(1);
+});
+
 test("a local template applies once, escapes text and remains editable as source", async ({ app }) => {
   const page = await app.newPage(await app.createAccount("template"));
   await openSaved(page);
