@@ -1,129 +1,241 @@
 import { useState } from "react";
-import { useSession } from "../../shared/hooks.js";
-import { describeTemplate } from "../templates.js";
-import { serializeDocument } from "../document.js";
+import { plugins } from "../../api.js";
+import { useSession, useTask } from "../../shared/hooks.js";
+import ContextPopup from "../../shared/ContextPopup.jsx";
+import PluginCard from "./PluginCard.jsx";
+import { describeTemplate, templates } from "../templates.js";
+import { importTemplate, localTemplates, useLibraryResource } from "./library.js";
+import PluginDetails from "./PluginDetails.jsx";
+import PluginDraft from "./PluginDraft.jsx";
 
-function readTemplates(key) {
-  try {
-    const list = JSON.parse(localStorage.getItem(key) || "[]");
-    return list.filter(
-      (item) =>
-        typeof item.name === "string" &&
-        typeof item.id === "string" &&
-        ["html", "css", "js"].every((name) => typeof item[name] === "string"),
-    );
-  } catch {
-    return [];
+const filters = [
+  ["mine", "Мои"],
+  ["added", "Добавленные"],
+  ["favorite", "Избранные", "★"],
+  ["recent", "Недавние", "◷"],
+];
+
+function visiblePlugins(list, section, user) {
+  switch (section) {
+    case "mine":
+      return list.filter((item) => item.author_id === user.id);
+    case "added":
+      return list.filter((item) => item.author_id !== user.id);
+    case "favorite":
+      return list.filter((item) => item.is_favorite);
+    case "recent":
+      return list
+        .filter((item) => item.last_used_at)
+        .sort((a, b) => Date.parse(b.last_used_at) - Date.parse(a.last_used_at));
   }
 }
 
-function SaveTemplate({ save, close, choose }) {
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState("Inline");
-  const [error, setError] = useState("");
-  function submit(event) {
-    event.preventDefault();
-    try {
-      const { source } = choose();
-      serializeDocument(source);
-      if (!name.trim()) throw new Error("Укажите название");
-      if (source.html.includes("{{selection}}") !== (kind === "Modifier"))
-        throw new Error("Для Modifier укажите {{selection}} в HTML. Для остальных типов уберите это поле.");
-      save({ ...source, name: name.trim(), kind, id: crypto.randomUUID() });
-      close();
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
+function AddById({ open }) {
+  const [id, setId] = useState("");
   return (
-    <form className="save-template" onSubmit={submit}>
-      <p>
-        Сохранится весь код из трёх вкладок. Шаблон останется в этом браузере без шифрования. Уберите личные
-        данные перед сохранением.
-      </p>
+    <form
+      className="library-row add-by-id"
+      onSubmit={(event) => {
+        event.preventDefault();
+        open(id.trim());
+      }}
+    >
       <input
-        aria-label="Название шаблона"
-        placeholder="Название шаблона"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        maxLength={40}
+        aria-label="ID плагина"
+        placeholder="ID плагина"
         required
+        pattern="[0-9a-fA-F\-]{36}"
+        value={id}
+        onChange={(event) => setId(event.target.value)}
       />
-      <label className="uniform">
-        Вставка
-        <select value={kind} onChange={(event) => setKind(event.target.value)}>
-          <option>Inline</option>
-          <option>Block</option>
-          <option>Modifier</option>
-        </select>
-      </label>
-      <p>
-        В HTML можно использовать <code>{"{{text}}"}</code> для текста и <code>{"{{selection}}"}</code> для
-        выделения. Во всех вкладках доступны <code>{"{{id}}"}</code> и <code>{"{{color}}"}</code>.
-      </p>
+      <button type="submit" className="library-link">
+        Открыть
+      </button>
+    </form>
+  );
+}
+
+function BrowserCards({ storageKey, renderCard }) {
+  let items;
+  try {
+    items = localTemplates(storageKey);
+  } catch {
+    return <p role="alert">Не удалось прочитать локальные шаблоны. Данные сохранены в браузере.</p>;
+  }
+  return items.map((item, index) => {
+    if (!item || !["id", "name", "html", "css", "js", "kind"].every((key) => typeof item[key] === "string")) {
+      return <p key={index}>Не удалось прочитать шаблон. Он остался в браузере.</p>;
+    }
+    return renderCard(item, "local");
+  });
+}
+
+function LocalActions({ item, storageKey, done }) {
+  const { busy, run, error } = useTask();
+  return (
+    <div className="import-templates">
+      <p>При переносе код сохранится на сервере без шифрования. Локальная копия удалится после переноса.</p>
+      <button
+        type="button"
+        className="library-link"
+        disabled={busy}
+        onClick={() =>
+          run(async () => {
+            await importTemplate(storageKey, item);
+            done();
+          })
+        }
+      >
+        Перенести
+      </button>
       {error && (
         <div role="alert" className="plugin-error">
           {error}
         </div>
       )}
-      <div className="template-actions">
-        <button type="button" className="btn btn-outline" onClick={close}>
-          Отмена
-        </button>
-        <button className="btn" type="submit">
-          Сохранить
-        </button>
-      </div>
-    </form>
+    </div>
   );
 }
 
 export default function PersonalTemplates({ choose, select }) {
-  const { user, toast } = useSession();
-  const key = "diffract:templates:v1:" + user.id;
-  const [items, setItems] = useState(() => readTemplates(key));
-  const [saving, setSaving] = useState(false);
-  const [removing, setRemoving] = useState(null);
+  const { user } = useSession();
+  const { data = [], loading, error: loadError, reload } = useLibraryResource(plugins.list);
+  const { run, busy, error, setError } = useTask();
+  const [section, setSection] = useState("mine");
+  const [detail, setDetail] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const storageKey = "diffract:templates:v1:" + user.id;
+  const items = visiblePlugins(data, section, user);
 
-  function write(next) {
-    localStorage.setItem(key, JSON.stringify(next));
-    setItems(next);
+  function back() {
+    setDetail(null);
+    setMenu(null);
+    reload();
   }
 
-  function remove(id) {
-    if (removing !== id) return setRemoving(id);
-    try {
-      write(items.filter((item) => item.id !== id));
-      setRemoving(null);
-    } catch {
-      toast("Не удалось удалить шаблон");
-    }
+  function edit(value) {
+    setMenu(null);
+    setDraft(value);
+  }
+
+  function open(item, origin) {
+    setMenu(null);
+    if (origin === "starter") return select(item);
+    if (origin === "local") return select(describeTemplate(item));
+    const snapshot = choose();
+    run(async () => {
+      const source = await plugins.source(item.id, item.version_id);
+      select(describeTemplate({ ...item, ...source }), snapshot);
+    });
+  }
+
+  function card(item, origin) {
+    return (
+      <PluginCard
+        key={origin + "-" + (item.id ?? item.name)}
+        item={item}
+        open={origin !== "server" || item.version_id ? () => open(item, origin) : null}
+        showMenu={(point) => setMenu({ point, item, origin })}
+      />
+    );
   }
 
   return (
-    <div className="personal-templates">
-      {items.map((item) => (
-        <div key={item.id}>
-          <button type="button" onClick={() => select(describeTemplate(item))}>
-            {item.name}
-          </button>
-          <button type="button" aria-label={"Удалить " + item.name} onClick={() => remove(item.id)}>
-            {removing === item.id ? "Удалить?" : "×"}
-          </button>
-        </div>
-      ))}
-      {saving ? (
-        <SaveTemplate
-          save={(item) => write([item, ...items])}
-          close={() => setSaving(false)}
-          choose={choose}
+    <>
+      {draft && (
+        <PluginDraft
+          {...draft}
+          close={(saved) => {
+            setDraft(null);
+            if (saved) back();
+          }}
         />
-      ) : (
-        <button type="button" className="save-source" onClick={() => setSaving(true)}>
-          + Сохранить шаблон
-        </button>
       )}
-    </div>
+      {detail ? (
+        <PluginDetails key={detail} id={detail} back={back} edit={edit} />
+      ) : (
+        <>
+          <div className="library-filters" role="group" aria-label="Разделы библиотеки">
+            {filters.map(([key, title, icon]) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={section === key}
+                aria-label={title}
+                title={title}
+                onClick={() => {
+                  setSection(key);
+                  setError("");
+                }}
+              >
+                {icon || title}
+              </button>
+            ))}
+          </div>
+          {section === "mine" && (
+            <>
+              <button type="button" className="library-link save-source" onClick={() => edit(choose())}>
+                + Сохранить шаблон
+              </button>
+              <p>Поставьте курсор в HTML или выделите текст для эффекта.</p>
+            </>
+          )}
+          {section === "added" && <AddById open={setDetail} />}
+          {loadError && (
+            <p role="alert">
+              Не удалось загрузить библиотеку.{" "}
+              <button type="button" className="library-link" onClick={reload}>
+                Повторить
+              </button>
+            </p>
+          )}
+          {error && (
+            <div role="alert" className="plugin-error">
+              {error}
+            </div>
+          )}
+          {!loading && !loadError && section !== "mine" && !items.length && <p>Пока нет плагинов</p>}
+          <fieldset disabled={busy} className="plugin-grid">
+            {items.map((item) => card(item, "server"))}
+            {section === "mine" && (
+              <>
+                <BrowserCards storageKey={storageKey} renderCard={card} />
+                {templates.map((item) => card(item, "starter"))}
+              </>
+            )}
+          </fieldset>
+          {menu && (
+            <ContextPopup
+              point={menu.point}
+              close={() => setMenu(null)}
+              className="plugin-popup"
+              role="dialog"
+              aria-label={"Действия с плагином " + menu.item.name}
+            >
+              {menu.origin === "server" ? (
+                <PluginDetails
+                  key={menu.item.id}
+                  id={menu.item.id}
+                  back={back}
+                  edit={edit}
+                  activate={(item) => open(item, "server")}
+                />
+              ) : (
+                <>
+                  <h4>{menu.item.name}</h4>
+                  <button type="button" className="library-link" onClick={() => open(menu.item, menu.origin)}>
+                    Настроить вставку
+                  </button>
+                  {menu.origin === "local" && (
+                    <LocalActions item={menu.item} storageKey={storageKey} done={back} />
+                  )}
+                </>
+              )}
+            </ContextPopup>
+          )}
+        </>
+      )}
+    </>
   );
 }

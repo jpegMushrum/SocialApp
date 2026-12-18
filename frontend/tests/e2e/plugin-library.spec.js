@@ -1,0 +1,379 @@
+import { randomUUID } from "node:crypto";
+import { test, expect, showChats, openChat, reloadSignedIn } from "./fixtures.js";
+
+async function api(request, account) {
+  const response = await request.post("/api/auth/login", {
+    data: { login: account.username, password: account.password },
+  });
+  expect(response.status()).toBe(200);
+  const headers = { Authorization: "Bearer " + (await response.json()).access_token };
+  return async (method, path = "", data, status = method === "GET" || method === "POST" ? 200 : 204) => {
+    const res = await request.fetch("/api/plugins" + path, { method, headers, data });
+    expect(res.status(), method + " " + path + " " + (res.ok() ? "" : await res.text())).toBe(status);
+    if (status === 200) return res.json();
+  };
+}
+
+const sample = {
+  name: "Радуга",
+  description: "Версии",
+  cover: "/cover.png",
+  source: {
+    kind: "Inline",
+    html: "<b>{{text}}</b>",
+    css: "b{color: red}",
+    js: "",
+    uniforms: [{ name: "text", type: "String", label: "Текст", initial: "", htmlOnly: true }],
+    resources: ["/picture.png"],
+  },
+  release: true,
+};
+
+test("library enforces ownership, draft isolation, immutable snapshots and independent pins", async ({
+  app,
+  request,
+}) => {
+  const owner = await api(request, await app.createAccount("author"));
+  const reader = await api(request, await app.createAccount("reader"));
+  const stranger = await api(request, await app.createAccount("stranger"));
+  expect((await request.get("/api/plugins")).status()).toBe(401);
+  const path = "/" + (await owner("POST", "", { ...sample, release: false }));
+  const draft = await owner("GET", path);
+  expect(draft.draft).toEqual(sample.source);
+  expect(draft.versions).toEqual([]);
+  await reader("GET", path, undefined, 404);
+  await reader("PUT", path, { ...sample, revision: draft.revision }, 404);
+  await reader("DELETE", path, undefined, 404);
+  await owner("PUT", path + "/publication", { published: true }, 404);
+  const release = { ...sample, revision: draft.revision, stable: true };
+  await owner("PUT", path, release);
+  await owner("PUT", path, release, 409);
+  const first = await owner("GET", path);
+  const v1 = first.version_id;
+  expect(first.versions).toMatchObject([{ id: v1, version: 1, stable: true }]);
+  expect(first.draft).toBeNull();
+  const versionPath = path + "/versions/" + v1;
+  await reader("GET", versionPath, undefined, 404);
+  await reader("PUT", path + "/publication", { published: true }, 404);
+  await owner("PUT", path + "/publication", { published: true });
+  await reader("PUT", path + "/library", { version_id: v1 });
+  await reader("PATCH", path + "/library", { favorite: true });
+  await reader("PATCH", path + "/library", { used: v1 });
+  await reader("PUT", versionPath + "/stable", { stable: false }, 404);
+  const updated = {
+    ...sample,
+    name: "Изменения",
+    description: "Новый текст",
+    source: { ...sample.source, html: "second" },
+  };
+  await owner("PUT", path, { ...updated, revision: first.revision, release: false });
+  expect(await reader("GET", path)).toMatchObject({
+    draft: null,
+    name: sample.name,
+    description: sample.description,
+  });
+  const saved = await owner("GET", path);
+  expect(saved).toMatchObject({
+    name: updated.name,
+    description: updated.description,
+    draft: updated.source,
+  });
+  await owner("PUT", path, { ...updated, revision: saved.revision, stable: true });
+  const detail = await reader("GET", path);
+  expect(detail.versions).toMatchObject([
+    { version: 2, stable: true },
+    { version: 1, stable: true },
+  ]);
+  expect(detail.version_id).toBe(v1);
+  expect((await owner("GET", path)).version_id).toBe(v1);
+  expect(await reader("GET", versionPath)).toEqual(sample.source);
+  const v2 = detail.versions[0].id;
+  await reader("PUT", path + "/library", { version_id: v2 });
+  const items = await reader("GET");
+  expect(items).toMatchObject([
+    { version: 2, kind: "Inline", is_favorite: true, last_used_at: expect.any(String) },
+  ]);
+  expect(items[0]).not.toHaveProperty("source");
+  await reader("PUT", path + "/library", { version_id: v1 });
+  await owner("PUT", versionPath + "/stable", { stable: false });
+  expect((await reader("GET", path)).versions[1].stable).toBe(false);
+  const other = "/" + (await owner("POST", "", sample));
+  await owner("PUT", other + "/library", { version_id: v1 }, 404);
+  await owner("PUT", path + "/publication", { published: false });
+  await stranger("GET", path, undefined, 404);
+  await stranger("PUT", path + "/library", { version_id: v1 }, 404);
+  await reader("GET", path + "/versions/" + v2, undefined, 404);
+  await owner("DELETE", path);
+  expect(await reader("GET", versionPath)).toEqual(sample.source);
+  await reader("DELETE", path + "/library");
+  expect(await reader("GET")).toEqual([]);
+  await reader("GET", versionPath, undefined, 404);
+});
+
+test("retries import one version, invalid releases cannot change it", async ({ app, request }) => {
+  const owner = await api(request, await app.createAccount("import"));
+  const data = { ...sample, import_id: randomUUID() };
+  const id = await owner("POST", "", data);
+  expect(await owner("POST", "", data)).toBe(id);
+  expect(await owner("GET")).toHaveLength(1);
+  for (const html of ["", "{{selection}}", "я".repeat(32769)]) {
+    await owner("PUT", "/" + id, { ...sample, revision: 1, source: { ...sample.source, html } }, 422);
+  }
+  expect((await owner("GET", "/" + id)).versions).toHaveLength(1);
+});
+
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+
+const card = (page, name) => button(page.locator(".plugin-grid"), name);
+const popup = (page) => page.locator(".plugin-popup");
+async function openActions(page, name) {
+  await card(page, name).click({ button: "right" });
+  await expect(popup(page)).toBeInViewport({ ratio: 0.99 });
+}
+
+async function library(page) {
+  await showChats(page);
+  await openChat(page, "Избранное");
+  await button(page, "Плагины").click();
+  await expect(page.locator(".plugin-library")).toBeVisible();
+}
+
+test("one grid opens settings on click and keeps actions in an accessible context popup", async ({
+  app,
+  request,
+}) => {
+  const account = await app.createAccount("cards");
+  const owner = await api(request, account);
+  const id = await owner("POST", "", sample);
+  const page = await app.newPage(account);
+  await library(page);
+  const grid = page.locator(".plugin-grid");
+  await expect(grid).toHaveCount(1);
+  await expect(grid.locator(".plugin-card")).toHaveCount(5);
+  await expect(grid.locator("button")).toHaveCount(5);
+  const saved = card(page, "Радуга");
+  await expect(saved.locator("small")).toHaveText("Inline");
+  await expect(card(page, "Волна").locator("small")).toHaveText("Modifier");
+  await expect(button(page, "В избранное")).toHaveCount(0);
+  await openActions(page, "Радуга");
+  await expect(button(page, "Latest (v1)")).toBeVisible();
+  await expect(button(page, "Удалить плагин")).toBeVisible();
+  await expect(page.locator(".template-sample")).toHaveCount(0);
+  await expect(grid).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(popup(page)).toHaveCount(0);
+  await expect(saved).toBeFocused();
+  await saved.press("Shift+F10");
+  await button(page, "В избранное").click();
+  await expect(popup(page)).toHaveCount(0);
+  await button(page, "Избранные").click();
+  await openActions(page, "Радуга");
+  await button(page, "Убрать из избранного").click();
+  await expect(saved).toHaveCount(0);
+  await button(page, "Мои").click();
+  await openActions(page, "Открытка");
+  await expect(button(popup(page), "Настроить вставку")).toBeVisible();
+  await expect(button(page, "Удалить плагин")).toHaveCount(0);
+  await page.locator(".plugin-heading h3").click();
+  await expect(popup(page)).toHaveCount(0);
+  await saved.click();
+  await expect(button(page, "Применить")).toBeVisible();
+  await expect(popup(page)).toHaveCount(0);
+  expect((await owner("GET", "/" + id)).version).toBe(1);
+});
+
+test("long press opens card actions without applying the plugin in the bottom sheet", async ({
+  app,
+  request,
+}) => {
+  const account = await app.createAccount("hold");
+  const owner = await api(request, account);
+  await owner("POST", "", sample);
+  const page = await app.newPage(account, { viewport: { width: 390, height: 700 }, hasTouch: true });
+  await library(page);
+  const target = card(page, "Радуга");
+  await target.scrollIntoViewIfNeeded();
+  const { x, y } = await target.boundingBox();
+  const press = { pointerType: "touch", isPrimary: true, clientX: x + 5, clientY: y + 5 };
+  await target.dispatchEvent("pointerdown", press);
+  await expect(button(popup(page), "Latest (v1)")).toBeVisible();
+  await target.dispatchEvent("pointerup", press);
+  await target.dispatchEvent("click", { detail: 1 });
+  await expect(popup(page)).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator(".template-sample")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await target.tap();
+  await expect(button(page, "Применить")).toBeVisible();
+});
+
+test("draft editing, stability and manual upgrades sync between devices without changing sent code", async ({
+  app,
+}) => {
+  const account = await app.createAccount("library");
+  const first = await app.newPage(account);
+  const second = await app.newPage(account, { viewport: { width: 390, height: 844 } });
+  if (process.env.E2E_ENCRYPTED_WEB_CHAT === "true") {
+    await first.locator("#approve-device-btn").click();
+    await expect(second.locator("#device-pending-status")).toBeHidden();
+    await second.locator("#dismiss-sync-banner").click();
+  }
+  await Promise.all([library(first), library(second)]);
+  const dialog = first.getByRole("dialog", { name: "Редактор плагина" });
+
+  const editCode = async (value) => {
+    await dialog.locator(".cm-content").press("ControlOrMeta+a");
+    await first.keyboard.insertText(value);
+  };
+  await button(first, "+ Сохранить шаблон").click();
+  await dialog.getByLabel("Название шаблона").fill("Тест");
+  await editCode("<b>Первая</b>");
+  await dialog.getByRole("tab", { name: "Проверить" }).click();
+  await expect(dialog.frameLocator("iframe").locator("b")).toHaveText("Первая");
+  await button(dialog, "Сохранить черновик").click();
+  await expect(button(second, "Тест")).toContainText("Черновик");
+  await openActions(first, "Тест");
+  await button(first, "Изменить черновик").click();
+  await expect(dialog.locator(".cm-content")).toHaveText("<b>Первая</b>");
+  await dialog.getByRole("checkbox").check();
+  await button(dialog, "Выпустить v1").click();
+  await expect(card(second, "Тест")).toHaveAccessibleDescription(/v1/);
+  await button(second, "Тест").click();
+  await button(second, "Применить").click();
+  await button(second, "Отправить").click();
+  const sent = second.frameLocator(".message iframe").locator("b");
+  await expect(sent).toHaveText("Первая");
+  await button(second, "Плагины").click();
+  await button(second, "Недавние").click();
+  await expect(button(second, "Тест")).toBeVisible();
+  await openActions(second, "Тест");
+  await button(second, "В избранное").click();
+  await button(first, "Избранные").click();
+  await openActions(first, "Тест");
+  await button(first, "Новая версия").click();
+  await editCode("<b>Вторая</b>");
+  await button(dialog, "Выпустить v2").click();
+  await expect(card(first, "Тест")).toHaveAccessibleDescription(/v1/);
+  await openActions(first, "Тест");
+  await expect(button(first, "Stable (v1)")).toHaveAttribute("aria-pressed", "true");
+  await button(first, "Latest (v2)").click();
+  await expect(card(second, "Тест")).toHaveAccessibleDescription(/v2/);
+  await openActions(second, "Тест");
+  await button(second, "Показать все опции →").click();
+  const stable = second.getByLabel("Stable v2", { exact: true });
+  await stable.click();
+  await expect(stable).toBeChecked();
+  await expect(button(second, "v2 (stable)")).toBeVisible();
+  await button(second, "v1 (stable)").click();
+  await expect(card(first, "Тест")).toHaveAccessibleDescription(/v1/);
+  await openActions(first, "Тест");
+  await expect(button(first, "Stable (v2)")).toHaveAttribute("aria-pressed", "false");
+  await button(first, "Удалить плагин").click();
+  await button(first, "Подтвердить").click();
+  await expect(card(second, "Тест")).toHaveCount(0);
+  await reloadSignedIn(second);
+  await showChats(second);
+  await openChat(second, "Избранное");
+  await expect(sent).toHaveText("Первая");
+});
+
+test("Latest and Stable resolve to an exact version even when a new stable release appears", async ({
+  app,
+  request,
+}) => {
+  const account = await app.createAccount("releases");
+  const owner = await api(request, account);
+  const release = (number) => ({
+    ...sample,
+    revision: number - 1,
+    stable: number % 2 === 0,
+    source: { ...sample.source, html: "<b>v" + number + "</b>", uniforms: [] },
+  });
+  const path = "/" + (await owner("POST", "", release(1)));
+  for (let number = 2; number <= 5; number++) await owner("PUT", path, release(number));
+  const page = await app.newPage(account);
+  await library(page);
+
+  await openActions(page, "Радуга");
+  await expect(button(page, "Latest (v5)")).toBeVisible();
+  await button(page, "Stable (v4)").click();
+  await expect(card(page, "Радуга")).toHaveAccessibleDescription(/v4/);
+  await button(page, "Радуга").click();
+  await button(page, "Применить").click();
+  await button(page, "Отправить").click();
+  const output = page.frameLocator(".message iframe").locator("b");
+  await expect(output).toHaveText("v4");
+  await button(page, "Плагины").click();
+  await openActions(page, "Радуга");
+  await owner("PUT", path, release(6));
+  await expect(button(page, "Stable (v6)")).toHaveAttribute("aria-pressed", "false");
+  await button(page, "Stable (v6)").click();
+  await expect(card(page, "Радуга")).toHaveAccessibleDescription(/v6/);
+  await openActions(page, "Радуга");
+  await button(page, "Показать все опции →").click();
+  await expect(page.locator(".version-choice")).toHaveText([
+    "v6 (stable)",
+    "v5",
+    "v4 (stable)",
+    "v3",
+    "v2 (stable)",
+    "v1",
+  ]);
+  await button(page, "v4 (stable)").click();
+  await expect(card(page, "Радуга")).toHaveAccessibleDescription(/v4/);
+  await expect(output).toHaveText("v4");
+});
+
+test("local transfer requires a click and keeps the browser copy until the server confirms", async ({
+  app,
+}) => {
+  const account = await app.createAccount("legacy");
+  const page = await app.newPage(account);
+  const key = "diffract:templates:v1:" + account.id;
+  const legacy = { name: "Браузер", id: randomUUID(), ...sample.source };
+  await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify([data])), [key, legacy]);
+  await library(page);
+  const local = () => page.evaluate((key) => localStorage.getItem(key), key);
+  await expect(button(page, "Перенести")).toHaveCount(0);
+  await openActions(page, "Браузер");
+  await expect(button(page, "Перенести")).toBeVisible();
+  await page.route("**/api/plugins", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await button(page, "Перенести").click();
+  await expect(page.locator(".import-templates [role=alert]")).toBeVisible();
+  expect(JSON.parse(await local())).toEqual([legacy]);
+  await page.unroute("**/api/plugins");
+  await button(page, "Перенести").click();
+  await expect(button(page, "Перенести")).toHaveCount(0);
+  expect(await local()).toBeNull();
+  await expect(button(page, "Браузер")).toHaveCount(1);
+});
+
+test("adding another author's version reviews source first and removing it keeps the original", async ({
+  app,
+  request,
+}) => {
+  const owner = await api(request, await app.createAccount("publisher"));
+  const id = await owner("POST", "", sample);
+  await owner("PUT", "/" + id + "/publication", { published: true });
+  const reader = await app.newPage(await app.createAccount("viewer"));
+  await library(reader);
+  await button(reader, "Добавленные").click();
+  await reader.getByLabel("ID плагина").fill(id);
+  await button(reader, "Открыть").click();
+  await expect(button(reader, "Новая версия")).toHaveCount(0);
+  await button(reader, "Latest (v1)").click();
+  await expect(reader.locator(".plugin-details")).toContainText("Пользуйтесь с осторожностью");
+  await reader.locator(".plugin-details summary").first().click();
+  await expect(reader.locator(".plugin-details pre").first()).toHaveText(sample.source.html);
+  await button(reader, "Добавить к себе").click();
+  await openActions(reader, "Радуга");
+  await expect(button(reader, "Новая версия")).toHaveCount(0);
+  await expect(button(reader, "Удалить плагин")).toHaveCount(0);
+  await button(reader, "Убрать из библиотеки").click();
+  await button(reader, "Подтвердить").click();
+  await expect(reader.getByText("Пока нет плагинов")).toBeVisible();
+  expect(await owner("GET")).toHaveLength(1);
+});

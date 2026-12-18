@@ -385,7 +385,7 @@ test("a failing script leaves the previous interactive preview running", async (
   await expect(page.locator(".document-preview iframe")).toHaveCount(1);
 });
 
-test("a local template applies once, escapes text and remains editable as source", async ({ app }) => {
+test("a server template applies once, escapes text and remains editable as source", async ({ app }) => {
   const page = await app.newPage(await app.createAccount("template"));
   await openSaved(page);
   await button(page, "Редактор кода").click();

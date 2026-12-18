@@ -4,5 +4,6 @@ pub mod media;
 pub mod messenger;
 pub mod mls;
 pub mod notifications;
+pub mod plugins;
 pub mod posts;
 pub mod users;

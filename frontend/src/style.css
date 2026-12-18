@@ -1991,8 +1991,8 @@ input:focus, textarea:focus {
   color: var(--accent);
 }
 
-/* ─── Message context menu ─── */
-.msg-ctx-menu {
+/* ─── Context menus ─── */
+.context-popup {
   position: fixed;
   z-index: 4000;
   background: var(--surface);

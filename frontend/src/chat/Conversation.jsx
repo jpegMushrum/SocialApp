@@ -1,30 +1,15 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import ContextPopup from "../shared/ContextPopup.jsx";
 import { readDocument } from "../plugins/document.js";
 import SavedDocument from "../plugins/runtime/SavedDocument.jsx";
-import { useOutsideClick, useSession } from "../shared/hooks.js";
+import { useSession } from "../shared/hooks.js";
 import { readPositions, useHistory } from "./useHistory.js";
 import Composer from "./composer/Composer.jsx";
 import MessageContent from "./content/MessageContent.jsx";
 import { previewText } from "./content/parse.js";
 
 function ContextMenu({ menu, mine, close, onEdit, onDelete }) {
-  const ref = useRef(null);
   const { toast } = useSession();
-  useOutsideClick(ref, close);
-
-  useLayoutEffect(() => {
-    const element = ref.current;
-    function place() {
-      const { offsetWidth, offsetHeight } = element;
-      element.style.left = Math.max(4, Math.min(menu.x, innerWidth - offsetWidth - 4)) + "px";
-      element.style.top = Math.max(4, Math.min(menu.y, innerHeight - offsetHeight - 4)) + "px";
-    }
-    place();
-    element.focus({ preventScroll: true });
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [menu]);
 
   function run(action) {
     close();
@@ -39,8 +24,8 @@ function ContextMenu({ menu, mine, close, onEdit, onDelete }) {
     }
   }
 
-  return createPortal(
-    <div id="msg-ctx-menu" className="msg-ctx-menu" ref={ref} tabIndex={-1}>
+  return (
+    <ContextPopup id="msg-ctx-menu" className="msg-ctx-menu" point={menu} close={close}>
       <button type="button" className="ctx-item view-control" data-action="copy" onClick={() => run(copy)}>
         Copy text
       </button>
@@ -68,8 +53,7 @@ function ContextMenu({ menu, mine, close, onEdit, onDelete }) {
           Delete for everyone
         </button>
       )}
-    </div>,
-    document.body,
+    </ContextPopup>
   );
 }
 

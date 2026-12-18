@@ -130,6 +130,20 @@ export const posts = {
   feed: (params = "") => request("GET", `/posts/feed?${params}`),
 };
 
+export const plugins = {
+  list: () => request("GET", "/plugins"),
+  get: (id) => request("GET", `/plugins/${id}`),
+  source: (id, version) => request("GET", `/plugins/${id}/versions/${version}`),
+  save: (id, data) => id ? request("PUT", `/plugins/${id}`, data) : request("POST", "/plugins", data),
+  delete: (id) => request("DELETE", `/plugins/${id}`),
+  publish: (id, published) => request("PUT", `/plugins/${id}/publication`, { published }),
+  stable: (id, version, stable) => request("PUT", `/plugins/${id}/versions/${version}/stable`, { stable }),
+  select: (id, version_id) => request("PUT", `/plugins/${id}/library`, { version_id }),
+  favorite: (id, favorite) => request("PATCH", `/plugins/${id}/library`, { favorite }),
+  used: (id, used) => request("PATCH", `/plugins/${id}/library`, { used }),
+  remove: (id) => request("DELETE", `/plugins/${id}/library`),
+};
+
 // ─── Devices ───
 export const devices = {
   register: (data) => request("POST", "/devices", data),

@@ -5,6 +5,7 @@ import LivePreview from "./LivePreview.jsx";
 import IssueText from "../IssueText.jsx";
 import useDraftCheck from "./useDraftCheck.js";
 import { useSession } from "../../shared/hooks.js";
+import { plugins } from "../../api.js";
 
 export default function DocumentComposer({ draft, cancel, send, disabled, recovery, onEditorError }) {
   const { toast } = useSession();
@@ -35,13 +36,16 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
     editor.current.focus();
   }
 
-  function apply(insertion, snapshot) {
+  function apply(insertion, snapshot, template) {
     const { source } = editor.current.snapshot();
     if (Object.keys(tabs).some((name) => snapshot.source[name] !== source[name])) {
       toast("Код изменился. Выберите плагин снова.");
     } else {
       editor.current.insert(insertion);
       setTab("html");
+      if (template.version_id) {
+        plugins.used(template.id, template.version_id).catch(() => toast("Не удалось обновить недавние"));
+      }
     }
     setLibrary(false);
   }
