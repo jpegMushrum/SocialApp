@@ -14,12 +14,14 @@ export default function LivePreview({ checked, issue, onError, close }) {
   }, [checked]);
 
   return (
-    <section className="document-preview">
+    <section className={close ? "document-preview" : "sticker-preview"}>
       <div className="plugin-heading">
         <h3>Предпросмотр</h3>
-        <button type="button" className="plugin-icon" aria-label="Закрыть предпросмотр" onClick={close}>
-          ×
-        </button>
+        {close && (
+          <button type="button" className="plugin-icon" aria-label="Закрыть предпросмотр" onClick={close}>
+            ×
+          </button>
+        )}
       </div>
       {issue && (
         <div className="plugin-error" role="alert">

@@ -136,7 +136,6 @@ export const plugins = {
   source: (id, version) => request("GET", `/plugins/${id}/versions/${version}`),
   save: (id, data) => id ? request("PUT", `/plugins/${id}`, data) : request("POST", "/plugins", data),
   delete: (id) => request("DELETE", `/plugins/${id}`),
-  publish: (id, published) => request("PUT", `/plugins/${id}/publication`, { published }),
   stable: (id, version, stable) => request("PUT", `/plugins/${id}/versions/${version}/stable`, { stable }),
   select: (id, version_id) => request("PUT", `/plugins/${id}/library`, { version_id }),
   favorite: (id, favorite) => request("PATCH", `/plugins/${id}/library`, { favorite }),

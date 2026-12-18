@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Activity, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { auth, notifications } from "./api.js";
 import { Session } from "./shared/hooks.js";
 import AuthForm from "./auth/AuthForm.jsx";
@@ -6,6 +6,7 @@ import { Feed, PostPage } from "./social/Posts.jsx";
 import { Profile, EditProfile, FollowList } from "./social/Profile.jsx";
 import Notifications from "./social/Notifications.jsx";
 import Chats from "./chat/Chats.jsx";
+import EditorBoundary from "./plugins/editor/EditorBoundary.jsx";
 import { useConnection } from "./chat/useConnection.js";
 import DeviceBanners from "./devices/DeviceBanners.jsx";
 
@@ -20,7 +21,14 @@ const pages = {
   chats: Chats,
 };
 const tabs = { feed: "Feed", chats: "Chats", notifications: "Notifications", profile: "Profile" };
-const parentTab = { post: "feed", profileEdit: "profile", followers: "profile", following: "profile" };
+const parentTab = {
+  post: "feed",
+  profileEdit: "profile",
+  followers: "profile",
+  following: "profile",
+  plugin: "chats",
+};
+const pluginPage = () => lazy(() => import("./plugins/editor/PluginPage.jsx"));
 
 function Header({ page, navigate, logout, count }) {
   return (
@@ -111,7 +119,11 @@ export default function App() {
   const main = useRef(null);
 
   const navigate = useCallback((page, params = {}) => {
-    setRoute((previous) => ({ page, params, key: previous.key + 1 }));
+    setRoute((previous) => {
+      if (page === "chats" && previous.parent && !params.chatId) return previous.parent;
+      const parent = page === "plugin" ? (previous.parent ?? previous) : null;
+      return { page, params, key: previous.key + 1, parent };
+    });
   }, []);
 
   const reset = useCallback(() => {
@@ -169,11 +181,25 @@ export default function App() {
     reset();
   }
 
-  const Page = pages[route.page];
+  // Keep the original conversation, editor buffers and library tab when returning.
+  const base = route.parent ?? route;
+  const Page = pages[base.page];
   const content = (
     <main id="main" tabIndex={-1} ref={main}>
       {user ? (
-        <Page key={route.key} page={route.page} {...route.params} />
+        <>
+          <Activity mode={route.parent ? "hidden" : "visible"}>
+            <Page key={base.key} page={base.page} {...base.params} />
+          </Activity>
+          {route.parent && (
+            <EditorBoundary
+              key={route.key}
+              loadEditor={pluginPage}
+              cancel={() => setRoute((current) => (current === route ? route.parent : current))}
+              {...route.params}
+            />
+          )}
+        </>
       ) : (
         !restoring && <AuthForm key={route.key} mode={route.page} {...{ navigate, signedIn }} />
       )}

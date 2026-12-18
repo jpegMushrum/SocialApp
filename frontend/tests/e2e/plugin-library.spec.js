@@ -53,9 +53,8 @@ test("library enforces ownership, draft isolation, immutable snapshots and indep
   expect(first.versions).toMatchObject([{ id: v1, version: 1, stable: true }]);
   expect(first.draft).toBeNull();
   const versionPath = path + "/versions/" + v1;
-  await reader("GET", versionPath, undefined, 404);
-  await reader("PUT", path + "/publication", { published: true }, 404);
-  await owner("PUT", path + "/publication", { published: true });
+  expect(await reader("GET", versionPath)).toEqual(sample.source);
+  expect(await reader("GET", path)).not.toHaveProperty("published");
   await reader("PUT", path + "/library", { version_id: v1 });
   await reader("PATCH", path + "/library", { favorite: true });
   await reader("PATCH", path + "/library", { used: v1 });
@@ -99,11 +98,10 @@ test("library enforces ownership, draft isolation, immutable snapshots and indep
   expect((await reader("GET", path)).versions[1].stable).toBe(false);
   const other = "/" + (await owner("POST", "", sample));
   await owner("PUT", other + "/library", { version_id: v1 }, 404);
-  await owner("PUT", path + "/publication", { published: false });
+  await owner("DELETE", path);
   await stranger("GET", path, undefined, 404);
   await stranger("PUT", path + "/library", { version_id: v1 }, 404);
   await reader("GET", path + "/versions/" + v2, undefined, 404);
-  await owner("DELETE", path);
   expect(await reader("GET", versionPath)).toEqual(sample.source);
   await reader("DELETE", path + "/library");
   expect(await reader("GET")).toEqual([]);
@@ -149,8 +147,10 @@ test("one grid opens settings on click and keeps actions in an accessible contex
   await library(page);
   const grid = page.locator(".plugin-grid");
   await expect(grid).toHaveCount(1);
-  await expect(grid.locator(".plugin-card")).toHaveCount(5);
-  await expect(grid.locator("button")).toHaveCount(5);
+  await expect(grid.locator(".plugin-card")).toHaveCount(6);
+  await expect(grid.locator("button")).toHaveCount(6);
+  await expect(grid.locator(".plugin-card").first()).toHaveAccessibleName("Создать стикер");
+  await expect(page.getByText(/Поставьте курсор/)).toHaveCount(0);
   const saved = card(page, "Радуга");
   await expect(saved.locator("small")).toHaveText("Inline");
   await expect(card(page, "Волна").locator("small")).toHaveText("Modifier");
@@ -158,6 +158,8 @@ test("one grid opens settings on click and keeps actions in an accessible contex
   await openActions(page, "Радуга");
   await expect(button(page, "Latest (v1)")).toBeVisible();
   await expect(button(page, "Удалить плагин")).toBeVisible();
+  await expect(button(page, "Выложить")).toHaveCount(0);
+  await expect(button(page, "Скопировать ID")).toBeVisible();
   await expect(page.locator(".template-sample")).toHaveCount(0);
   await expect(grid).toBeVisible();
   await page.keyboard.press("Escape");
@@ -218,24 +220,23 @@ test("draft editing, stability and manual upgrades sync between devices without 
     await second.locator("#dismiss-sync-banner").click();
   }
   await Promise.all([library(first), library(second)]);
-  const dialog = first.getByRole("dialog", { name: "Редактор плагина" });
+  const editorPage = first.getByRole("region", { name: "Редактор плагина" });
 
   const editCode = async (value) => {
-    await dialog.locator(".cm-content").press("ControlOrMeta+a");
+    await editorPage.locator(".cm-content").press("ControlOrMeta+a");
     await first.keyboard.insertText(value);
   };
-  await button(first, "+ Сохранить шаблон").click();
-  await dialog.getByLabel("Название шаблона").fill("Тест");
+  await button(first, "Создать стикер").click();
+  await editorPage.getByLabel("Название").fill("Тест");
   await editCode("<b>Первая</b>");
-  await dialog.getByRole("tab", { name: "Проверить" }).click();
-  await expect(dialog.frameLocator("iframe").locator("b")).toHaveText("Первая");
-  await button(dialog, "Сохранить черновик").click();
+  await expect(editorPage.frameLocator('iframe[title="Предпросмотр"]').locator("b")).toHaveText("Первая");
+  await button(editorPage, "Сохранить черновик").click();
   await expect(button(second, "Тест")).toContainText("Черновик");
   await openActions(first, "Тест");
   await button(first, "Изменить черновик").click();
-  await expect(dialog.locator(".cm-content")).toHaveText("<b>Первая</b>");
-  await dialog.getByRole("checkbox").check();
-  await button(dialog, "Выпустить v1").click();
+  await expect(editorPage.locator(".cm-content")).toHaveText("<b>Первая</b>");
+  await editorPage.getByRole("checkbox").check();
+  await button(editorPage, "Выпустить v1").click();
   await expect(card(second, "Тест")).toHaveAccessibleDescription(/v1/);
   await button(second, "Тест").click();
   await button(second, "Применить").click();
@@ -251,7 +252,7 @@ test("draft editing, stability and manual upgrades sync between devices without 
   await openActions(first, "Тест");
   await button(first, "Новая версия").click();
   await editCode("<b>Вторая</b>");
-  await button(dialog, "Выпустить v2").click();
+  await button(editorPage, "Выпустить v2").click();
   await expect(card(first, "Тест")).toHaveAccessibleDescription(/v1/);
   await openActions(first, "Тест");
   await expect(button(first, "Stable (v1)")).toHaveAttribute("aria-pressed", "true");
@@ -333,20 +334,20 @@ test("local transfer requires a click and keeps the browser copy until the serve
   await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify([data])), [key, legacy]);
   await library(page);
   const local = () => page.evaluate((key) => localStorage.getItem(key), key);
-  await expect(button(page, "Перенести")).toHaveCount(0);
+  await expect(button(page, "Перенести и выпустить v1")).toHaveCount(0);
   await openActions(page, "Браузер");
-  await expect(button(page, "Перенести")).toBeVisible();
+  await expect(button(page, "Перенести и выпустить v1")).toBeVisible();
   await page.route("**/api/plugins", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     await route.fetch();
     await route.abort();
   });
-  await button(page, "Перенести").click();
+  await button(page, "Перенести и выпустить v1").click();
   await expect(page.locator(".import-templates [role=alert]")).toBeVisible();
   expect(JSON.parse(await local())).toEqual([legacy]);
   await page.unroute("**/api/plugins");
-  await button(page, "Перенести").click();
-  await expect(button(page, "Перенести")).toHaveCount(0);
+  await button(page, "Перенести и выпустить v1").click();
+  await expect(button(page, "Перенести и выпустить v1")).toHaveCount(0);
   expect(await local()).toBeNull();
   await expect(button(page, "Браузер")).toHaveCount(1);
 });
@@ -357,10 +358,11 @@ test("adding another author's version reviews source first and removing it keeps
 }) => {
   const owner = await api(request, await app.createAccount("publisher"));
   const id = await owner("POST", "", sample);
-  await owner("PUT", "/" + id + "/publication", { published: true });
   const reader = await app.newPage(await app.createAccount("viewer"));
   await library(reader);
   await button(reader, "Добавленные").click();
+  await expect(reader.locator(".plugin-library input")).toHaveCount(0);
+  await button(reader, "Добавить по ID").click();
   await reader.getByLabel("ID плагина").fill(id);
   await button(reader, "Открыть").click();
   await expect(button(reader, "Новая версия")).toHaveCount(0);
@@ -374,6 +376,7 @@ test("adding another author's version reviews source first and removing it keeps
   await expect(button(reader, "Удалить плагин")).toHaveCount(0);
   await button(reader, "Убрать из библиотеки").click();
   await button(reader, "Подтвердить").click();
-  await expect(reader.getByText("Пока нет плагинов")).toBeVisible();
+  await expect(card(reader, "Радуга")).toHaveCount(0);
+  await expect(button(reader, "Добавить по ID")).toBeVisible();
   expect(await owner("GET")).toHaveLength(1);
 });

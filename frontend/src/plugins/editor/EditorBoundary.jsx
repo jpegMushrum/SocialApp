@@ -2,7 +2,8 @@ import { Component, createRef, Suspense } from "react";
 import { editorForAttempt } from "./loadEditor.js";
 
 export default class EditorBoundary extends Component {
-  state = { failed: false, Editor: editorForAttempt() };
+  getEditor = this.props.loadEditor ?? editorForAttempt;
+  state = { failed: false, Editor: this.getEditor() };
   recovery = createRef();
 
   static getDerivedStateFromError() {
@@ -22,17 +23,17 @@ export default class EditorBoundary extends Component {
       return (
         <section className="editor-failure" role="alert">
           <strong>Не удалось открыть редактор</strong>
-          <p>Попробуйте ещё раз или вернитесь к обычному сообщению.</p>
+          {!this.props.loadEditor && <p>Попробуйте ещё раз или вернитесь к обычному сообщению.</p>}
           <div className="button-row">
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => this.setState({ failed: false, Editor: editorForAttempt() })}
+              onClick={() => this.setState({ failed: false, Editor: this.getEditor() })}
             >
               Повторить
             </button>
             <button type="button" className="btn btn-sm btn-outline" onClick={cancel}>
-              Вернуться к тексту
+              {this.props.loadEditor ? "Вернуться к библиотеке" : "Вернуться к тексту"}
             </button>
           </div>
         </section>

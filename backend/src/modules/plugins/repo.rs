@@ -13,7 +13,7 @@ const SUMMARY: &str = "
     COALESCE(CASE WHEN p.author_id = $1 THEN p.draft->>'name' END, p.name) AS name,
     COALESCE(CASE WHEN p.author_id = $1 THEN p.draft->>'description' END, p.description) AS description,
     COALESCE(CASE WHEN p.author_id = $1 THEN p.draft->>'cover' END, p.cover) AS cover,
-    p.published_at IS NOT NULL AS published, p.deleted_at IS NOT NULL AS deleted,
+    p.deleted_at IS NOT NULL AS deleted,
     p.author_id = $1 AND p.draft IS NOT NULL AS has_draft,
     l.version_id, v.version, v.kind, COALESCE(l.is_favorite, false) AS is_favorite, l.last_used_at";
 
@@ -34,18 +34,24 @@ pub async fn list(db: &PgPool, user: Uuid) -> AppResult<Vec<Plugin>> {
     .await?)
 }
 
-// Withdrawing a release leaves existing readers access only to their pinned version.
+// Deleted plugins remain readable only through a pre-existing pin.
 pub async fn detail(db: &PgPool, user: Uuid, id: Uuid) -> AppResult<Detail> {
-    sqlx::query_as(&format!("SELECT {SUMMARY},
+    sqlx::query_as(&format!(
+        "SELECT {SUMMARY},
         CASE WHEN p.author_id = $1 THEN p.draft->'source' END AS draft,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'id', r.id, 'version', r.version, 'stable', r.stable, 'created_at', r.created_at
         ) ORDER BY r.version DESC)
         FROM plugin_versions r WHERE r.plugin_id = p.id
-            AND (p.author_id = $1 OR p.published_at IS NOT NULL OR l.version_id = r.id)), '[]') AS versions
-        {JOINS} WHERE p.id = $2 AND (l.user_id IS NOT NULL OR p.published_at IS NOT NULL
-            OR (p.author_id = $1 AND p.deleted_at IS NULL))"))
-        .bind(user).bind(id).fetch_optional(db).await?.ok_or_else(missing)
+            AND (p.deleted_at IS NULL OR l.version_id = r.id)), '[]') AS versions
+        {JOINS} WHERE p.id = $2 AND (l.user_id IS NOT NULL OR (p.deleted_at IS NULL AND
+            (p.author_id = $1 OR EXISTS (SELECT 1 FROM plugin_versions WHERE plugin_id = p.id))))"
+    ))
+    .bind(user)
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(missing)
 }
 
 pub async fn source(db: &PgPool, user: Uuid, id: Uuid, version: Uuid) -> AppResult<Source> {
@@ -53,7 +59,7 @@ pub async fn source(db: &PgPool, user: Uuid, id: Uuid, version: Uuid) -> AppResu
         "SELECT v.kind, v.html, v.css, v.js, v.uniforms, v.resources
         FROM plugin_versions v JOIN plugins p ON p.id = v.plugin_id
         WHERE p.id = $2 AND v.id = $3 AND (
-            (p.author_id = $1 AND p.deleted_at IS NULL) OR p.published_at IS NOT NULL
+            p.deleted_at IS NULL
             OR EXISTS (SELECT 1 FROM plugin_library WHERE user_id = $1 AND version_id = v.id))",
     )
     .bind(user)
@@ -177,25 +183,11 @@ pub async fn set_stable(
     changed(result)
 }
 
-pub async fn publish(db: &PgPool, user: Uuid, id: Uuid, published: bool) -> AppResult<()> {
-    let result = sqlx::query(
-        "UPDATE plugins SET published_at = CASE WHEN $3 THEN now() END
-        WHERE id = $2 AND author_id = $1 AND deleted_at IS NULL
-            AND EXISTS (SELECT 1 FROM plugin_versions WHERE plugin_id = $2)",
-    )
-    .bind(user)
-    .bind(id)
-    .bind(published)
-    .execute(db)
-    .await?;
-    changed(result)
-}
-
 pub async fn delete(db: &PgPool, user: Uuid, id: Uuid) -> AppResult<()> {
     let mut tx = db.begin().await?;
     changed(
         sqlx::query(
-            "UPDATE plugins SET deleted_at = now(), published_at = NULL, draft = NULL
+            "UPDATE plugins SET deleted_at = now(), draft = NULL
         WHERE id = $2 AND author_id = $1 AND deleted_at IS NULL",
         )
         .bind(user)
@@ -216,8 +208,7 @@ pub async fn select(db: &PgPool, user: Uuid, id: Uuid, version: Uuid) -> AppResu
     let result = sqlx::query(
         "INSERT INTO plugin_library (user_id, plugin_id, version_id)
         SELECT $1, p.id, v.id FROM plugins p JOIN plugin_versions v ON p.id = v.plugin_id
-        WHERE p.id = $2 AND v.id = $3 AND p.deleted_at IS NULL
-            AND (p.published_at IS NOT NULL OR p.author_id = $1) FOR SHARE OF p
+        WHERE p.id = $2 AND v.id = $3 AND p.deleted_at IS NULL FOR SHARE OF p
         ON CONFLICT (user_id, plugin_id) DO UPDATE SET version_id = EXCLUDED.version_id",
     )
     .bind(user)

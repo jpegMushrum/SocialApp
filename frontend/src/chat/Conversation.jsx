@@ -175,10 +175,6 @@ export default function Conversation({ chat, client, revision, back }) {
           <div className="saved-empty">
             <span className="saved-mark" aria-hidden="true" />
             <strong>Личные заметки и плагины</strong>
-            <p>
-              Выделите слово и нажмите <b>P</b>, чтобы добавить эффект. Для своего HTML, CSS и JavaScript
-              откройте <b>&lt;/&gt;</b>.
-            </p>
           </div>
         ) : loading || !entries.length ? (
           <div className="muted" style={{ padding: 20, textAlign: "center" }}>

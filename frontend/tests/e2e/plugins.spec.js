@@ -385,6 +385,36 @@ test("a failing script leaves the previous interactive preview running", async (
   await expect(page.locator(".document-preview iframe")).toHaveCount(1);
 });
 
+test("the sticker page previews edits independently and returns to the message on a narrow screen", async ({
+  app,
+}) => {
+  const page = await app.newPage(await app.createAccount("sticker"), {
+    viewport: { width: 390, height: 844 },
+  });
+  await openSaved(page);
+  await button(page, "Редактор кода").click();
+  await source(page, "HTML", "<b>Черновик сообщения</b>");
+  await button(page, "Плагины").click();
+  await button(page, "Создать стикер").click();
+  const editor = page.getByRole("region", { name: "Редактор плагина" });
+  await expect(editor).toBeVisible();
+  await expect(page.locator(".chat-layout")).toBeHidden();
+  await expect(editor.locator(".cm-content")).toHaveText("<b>Черновик сообщения</b>");
+  await source(page, "HTML", "<b>{{text}}</b>");
+  await editor.getByLabel("Текст", { exact: true }).fill("Проба");
+  await expect(preview(editor).locator("b")).toHaveText("Проба");
+  await source(page, "JavaScript", "const = ");
+  await expect(editor.getByRole("alert")).toBeVisible();
+  await expect(preview(editor).locator("b")).toHaveText("Проба");
+  await source(page, "JavaScript", 'document.querySelector("b").textContent = "Готово"');
+  await expect(preview(editor).locator("b")).toHaveText("Готово");
+  await expect(editor.getByRole("alert")).toHaveCount(0);
+  await button(page, "Вернуться к библиотеке").click();
+  await expect(button(page, "Создать стикер")).toBeVisible();
+  await expect(code(page)).toHaveText("<b>Черновик сообщения</b>");
+  await expect(messages(page)).toHaveCount(0);
+});
+
 test("a server template applies once, escapes text and remains editable as source", async ({ app }) => {
   const page = await app.newPage(await app.createAccount("template"));
   await openSaved(page);
@@ -392,9 +422,10 @@ test("a server template applies once, escapes text and remains editable as sourc
   await source(page, "HTML", '<em id="{{id}}">{{text}}</em>');
   await source(page, "CSS", "#{{id}} { color: {{color}}; }");
   await button(page, "Плагины").click();
-  await button(page, "+ Сохранить шаблон").click();
-  await page.getByLabel("Название шаблона").fill("Курсив");
-  await button(page, "Сохранить").click();
+  await button(page, "Создать стикер").click();
+  await page.getByLabel("Название").fill("Курсив");
+  await expect(page.locator(".plugin-page .uniform input[type=text]")).toHaveCount(1);
+  await button(page, "Выпустить v1").click();
   await expect(button(page, "Курсив")).toBeVisible();
   await expect(messages(page)).toHaveCount(0);
   await reloadSignedIn(page);

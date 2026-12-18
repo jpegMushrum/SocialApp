@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { applyTemplate } from "../templates.js";
 import { serializeDocument } from "../document.js";
 import DocumentFrame from "../runtime/DocumentFrame.jsx";
+import LivePreview from "./LivePreview.jsx";
+import { sampleIssue } from "./SourceEditor.jsx";
 
 function Uniform({ field, value, change }) {
   const { type, label, min, max, step } = field;
@@ -35,12 +37,34 @@ function Uniform({ field, value, change }) {
   );
 }
 
+function StickerPreview({ result }) {
+  const [runtime, setRuntime] = useState(null);
+  const checked = useMemo(() => {
+    if (!result.source) return null;
+    return { source: result.source, issue: sampleIssue(result.source), id: crypto.randomUUID() };
+  }, [result]);
+  const issue = result.error
+    ? { message: result.error }
+    : (checked?.issue ?? (runtime?.id === checked?.id ? runtime : null));
+  return (
+    <LivePreview
+      key={!checked && !issue ? "empty" : "preview"}
+      checked={checked}
+      issue={issue}
+      onError={setRuntime}
+    />
+  );
+}
+
 export default function TemplateSettings({ template, snapshot, apply, back }) {
-  const [values, setValues] = useState(() =>
-    Object.fromEntries(template.fields.map((f) => [f.name, f.initial])),
+  const [overrides, setOverrides] = useState({});
+  const values = useMemo(
+    () => Object.fromEntries(template.fields.map((f) => [f.name, overrides[f.name] ?? f.initial])),
+    [template, overrides],
   );
   const [id] = useState(() => "p-" + crypto.randomUUID().slice(0, 8));
   const result = useMemo(() => {
+    if (!apply && !template.html.trim() && !template.js.trim()) return {};
     try {
       const insertion = applyTemplate(snapshot.source, snapshot.range, template, values, id);
       serializeDocument(insertion.source);
@@ -48,23 +72,28 @@ export default function TemplateSettings({ template, snapshot, apply, back }) {
     } catch (error) {
       return { error: error.message };
     }
-  }, [snapshot, template, values, id]);
+  }, [snapshot, template, values, id, apply]);
 
   return (
     <>
-      <div className="template-sample">
-        {result.error ? (
-          <p role="status">{result.error}</p>
-        ) : (
-          <DocumentFrame key={JSON.stringify(values)} source={result.source} title="Образец" />
-        )}
-      </div>
+      {apply ? (
+        <div className="template-sample">
+          {result.error ? (
+            <p role="status">{result.error}</p>
+          ) : (
+            <DocumentFrame key={JSON.stringify(values)} source={result.source} title="Образец" />
+          )}
+        </div>
+      ) : (
+        <StickerPreview result={result} />
+      )}
+      {!apply && template.fields.length > 0 && <h3>Параметры</h3>}
       {template.fields.map((field) => (
         <Uniform
           key={field.name}
           field={field}
           value={values[field.name]}
-          change={(value) => setValues((prev) => ({ ...prev, [field.name]: value }))}
+          change={(value) => setOverrides((prev) => ({ ...prev, [field.name]: value }))}
         />
       ))}
       {apply && (

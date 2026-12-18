@@ -19,7 +19,6 @@ pub fn router() -> Router<AppState> {
                 .put(handlers::save)
                 .delete(handlers::delete),
         )
-        .route("/{id}/publication", put(handlers::publication))
         .route("/{id}/versions/{version_id}", get(handlers::source))
         .route("/{id}/versions/{version_id}/stable", put(handlers::stable))
         .route(

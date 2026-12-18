@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import SourceEditor, { tabs } from "./SourceEditor.jsx";
+import SourceEditor, { SourceTabs, tabs } from "./SourceEditor.jsx";
 import Library from "./Library.jsx";
 import LivePreview from "./LivePreview.jsx";
 import IssueText from "../IssueText.jsx";
@@ -104,19 +104,7 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
             </button>
           </div>
         )}
-        <div className="source-tabs" role="tablist" aria-label="Код сообщения">
-          {Object.entries(tabs).map(([key, title]) => (
-            <button
-              type="button"
-              role="tab"
-              key={key}
-              aria-selected={key === tab}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => setTab(key)}
-            >
-              {title}
-            </button>
-          ))}
+        <SourceTabs label="Код сообщения" tab={tab} onChange={setTab}>
           <button
             type="button"
             className="plugin-toggle"
@@ -130,7 +118,7 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
           >
             P
           </button>
-        </div>
+        </SourceTabs>
         {!preview && issue && Object.values(checked.source).some((part) => part.trim()) && (
           <div className="plugin-error source-error" role="alert">
             <IssueText issue={issue} language={tabs[issue.tab]} />

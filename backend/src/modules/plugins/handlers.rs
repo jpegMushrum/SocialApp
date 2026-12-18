@@ -70,16 +70,6 @@ pub async fn delete(
     Ok(notify(&state, user.user_id).await)
 }
 
-pub async fn publication(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Path(id): Path<Uuid>,
-    Json(req): Json<Publication>,
-) -> AppResult<StatusCode> {
-    repo::publish(&state.db, user.user_id, id, req.published).await?;
-    Ok(notify(&state, user.user_id).await)
-}
-
 pub async fn stable(
     State(state): State<AppState>,
     user: AuthUser,

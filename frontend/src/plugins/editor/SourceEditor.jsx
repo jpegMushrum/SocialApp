@@ -13,6 +13,37 @@ import { markIssue, syntaxIssue } from "./diagnostics.js";
 const languages = { html, css, js: javascript };
 export const tabs = { html: "HTML", css: "CSS", js: "JavaScript" };
 
+export function SourceTabs({ label, tab, onChange, children }) {
+  return (
+    <div className="source-tabs" role="tablist" aria-label={label}>
+      {Object.entries(tabs).map(([key, title]) => (
+        <button
+          type="button"
+          role="tab"
+          key={key}
+          aria-selected={key === tab}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => onChange(key)}
+        >
+          {title}
+        </button>
+      ))}
+      {children}
+    </div>
+  );
+}
+
+// Template tokens can be invalid CSS or JS until substitution.
+export function sampleIssue(source) {
+  const states = Object.fromEntries(
+    Object.keys(tabs).map((name) => [
+      name,
+      EditorState.create({ doc: source[name], extensions: [languages[name]()] }),
+    ]),
+  );
+  return syntaxIssue(states);
+}
+
 function createBuffer(name, { doc, selection }, extensions) {
   return EditorState.create({
     doc,
@@ -27,7 +58,7 @@ function createBuffer(name, { doc, selection }, extensions) {
       ...extensions,
       keymap.of([...closeBracketsKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
       EditorView.contentAttributes.of({ "aria-label": tabs[name], spellcheck: "false" }),
-      placeholder(name === "html" ? "Введите текст или выберите плагин" : tabs[name]),
+      placeholder(tabs[name]),
     ],
   });
 }

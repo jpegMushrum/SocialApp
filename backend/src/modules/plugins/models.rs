@@ -14,7 +14,6 @@ pub struct Plugin {
     pub name: String,
     pub description: String,
     pub cover: String,
-    pub published: bool,
     pub deleted: bool,
     pub has_draft: bool,
     pub revision: i32,
@@ -113,11 +112,6 @@ impl SavePlugin {
 #[derive(Deserialize)]
 pub struct Stability {
     pub stable: bool,
-}
-
-#[derive(Deserialize)]
-pub struct Publication {
-    pub published: bool,
 }
 
 #[derive(Deserialize)]

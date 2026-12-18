@@ -121,11 +121,6 @@ export default function PluginDetails({ id, back, edit, activate }) {
 
   return (
     <section className="plugin-details">
-      {!activate && (
-        <button type="button" className="library-link" onClick={back}>
-          ← Библиотека
-        </button>
-      )}
       {(loadError || error) && (
         <div role="alert" className="plugin-error">
           {loadError?.message || error}
@@ -179,7 +174,7 @@ export default function PluginDetails({ id, back, edit, activate }) {
                   </button>
                 </div>
               )}
-              {owner || plugin.published ? (
+              {!plugin.deleted ? (
                 <VersionMenu
                   plugin={plugin}
                   owner={owner}
@@ -187,43 +182,26 @@ export default function PluginDetails({ id, back, edit, activate }) {
                   toggleStable={(v) => change(() => plugins.stable(id, v.id, !v.stable))}
                 />
               ) : (
-                <p>
-                  {plugin.deleted ? "Плагин удалён." : "Плагин снят с публикации."} Доступна выбранная версия.
-                </p>
+                <p>Плагин удалён</p>
               )}
               {owner && (
                 <div className="library-tools">
                   <button type="button" className="library-link" onClick={editLatest}>
                     {plugin.has_draft ? "Изменить черновик" : "Новая версия"}
                   </button>
-                  {plugin.published ? (
-                    <>
-                      <button
-                        type="button"
-                        className="library-link"
-                        onClick={() =>
-                          run(async () => {
-                            await navigator.clipboard.writeText(id);
-                            toast("ID плагина скопирован");
-                          })
-                        }
-                      >
-                        Скопировать ID
-                      </button>
-                      <ConfirmAction
-                        label="Снять с публикации"
-                        confirm="Закрыть доступ для новых пользователей?"
-                        perform={() => change(() => plugins.publish(id, false))}
-                      />
-                    </>
-                  ) : (
-                    plugin.versions.length > 0 && (
-                      <ConfirmAction
-                        label="Выложить плагин"
-                        confirm="Открыть исходники всех выпущенных версий по ID?"
-                        perform={() => change(() => plugins.publish(id, true))}
-                      />
-                    )
+                  {plugin.versions.length > 0 && (
+                    <button
+                      type="button"
+                      className="library-link"
+                      onClick={() =>
+                        run(async () => {
+                          await navigator.clipboard.writeText(id);
+                          toast("ID плагина скопирован");
+                        })
+                      }
+                    >
+                      Скопировать ID
+                    </button>
                   )}
                 </div>
               )}

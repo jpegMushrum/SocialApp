@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { plugins } from "../../api.js";
 import { useTask } from "../../shared/hooks.js";
 import { serializeDocument } from "../document.js";
 import { describeTemplate } from "../templates.js";
-import SourceEditor, { tabs } from "./SourceEditor.jsx";
+import SourceEditor, { SourceTabs } from "./SourceEditor.jsx";
 import TemplateSettings from "./TemplateSettings.jsx";
 import { versionSource } from "./library.js";
 
@@ -15,10 +15,8 @@ function sample(template) {
   };
 }
 
-export default function PluginDraft({ plugin, source, close }) {
-  const dialog = useRef(null);
+export default function PluginDraft({ plugin, source, cancel, recovery, onEditorError }) {
   const editor = useRef(null);
-  const recovery = useRef(null);
   const [draft] = useState(() => ({ source, library: true, range: { from: 0, to: 0 } }));
   const [name, setName] = useState(plugin?.name ?? "");
   const [description, setDescription] = useState(plugin?.description ?? "");
@@ -28,15 +26,24 @@ export default function PluginDraft({ plugin, source, close }) {
     source.kind ?? (source.html.includes("{{selection}}") ? "Modifier" : "Inline"),
   );
   const [stable, setStable] = useState(false);
-  const [tab, setTab] = useState("html");
-  const [preview, setPreview] = useState(null);
-  const { run, busy, error, setError } = useTask();
+  const [tab, setTab] = useState(recovery.current?.tab ?? "html");
+  const [code, setCode] = useState(source);
+  const preview = useMemo(() => sample({ ...code, kind }), [code, kind]);
+  const { run, busy, error } = useTask();
   const next = (plugin?.versions[0]?.version ?? 0) + 1;
 
   useEffect(() => {
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
+    const input = editor.current;
+    let timer;
+    function update() {
+      clearTimeout(timer);
+      timer = setTimeout(() => setCode(input.snapshot().source), 400);
+    }
+    const unsubscribe = input.subscribe(update);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
   }, []);
 
   function snapshot() {
@@ -60,135 +67,95 @@ export default function PluginDraft({ plugin, source, close }) {
         release,
         stable,
       });
-      close(true);
+      cancel();
     });
   }
 
   return (
-    <dialog
-      className="plugin-draft"
-      aria-label="Редактор плагина"
-      ref={dialog}
-      onKeyDown={(event) => event.stopPropagation()}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) close(false);
-      }}
-    >
-      <div className="plugin-heading">
-        <h3>{plugin ? plugin.name : "Сохранить шаблон"}</h3>
+    <section className="plugin-page" aria-label="Редактор плагина">
+      <div className="plugin-page-header">
         <button
           type="button"
           className="plugin-icon"
-          aria-label="Закрыть черновик"
-          onClick={() => close(false)}
+          aria-label="Вернуться к библиотеке"
           disabled={busy}
+          onClick={cancel}
         >
-          ×
+          ←
         </button>
-      </div>
-      <p>Код сохранится на сервере без шифрования. Уберите личные данные перед сохранением.</p>
-      <fieldset disabled={busy}>
-        <div className="draft-fields">
-          <label>
-            Название шаблона
-            <input maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
-          </label>
-          <label>
-            Вставка
-            <select
-              value={kind}
-              onChange={(event) => {
-                setKind(event.target.value);
-                setPreview(null);
-              }}
-            >
-              <option>Inline</option>
-              <option>Block</option>
-              <option>Modifier</option>
-            </select>
-          </label>
-        </div>
-        <details>
-          <summary>Описание, обложка и ресурсы</summary>
-          <label>
-            Описание
-            <textarea
-              maxLength={2000}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </label>
-          <label>
-            Ссылка на обложку
-            <input maxLength={2048} value={cover} onChange={(event) => setCover(event.target.value)} />
-          </label>
-          <label>
-            Ссылки на ресурсы
-            <textarea
-              placeholder="По одной ссылке в строке"
-              value={resources}
-              onChange={(event) => setResources(event.target.value)}
-            />
-          </label>
-        </details>
-        <div className="source-tabs" role="tablist" aria-label="Код плагина">
-          {Object.entries(tabs).map(([key, title]) => (
-            <button
-              type="button"
-              role="tab"
-              key={key}
-              aria-selected={!preview && tab === key}
-              onClick={() => {
-                setPreview(null);
-                setTab(key);
-              }}
-            >
-              {title}
-            </button>
-          ))}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!!preview}
-            onClick={() => setPreview(sample(snapshot()))}
-          >
-            Проверить
-          </button>
-        </div>
-        <div hidden={!!preview} inert={busy}>
-          <SourceEditor ref={editor} draft={draft} tab={tab} recovery={recovery} onEditorError={setError} />
-          <p>
-            Для текста используйте <code>{"{{text}}"}</code>, для выделения в Modifier —{" "}
-            <code>{"{{selection}}"}</code>.
-          </p>
-        </div>
-        {preview && <TemplateSettings {...preview} />}
-        <label className="draft-stable">
-          <input type="checkbox" checked={stable} onChange={(event) => setStable(event.target.checked)} />
-          Отметить v{next} как stable при выпуске
-        </label>
-        {error && (
-          <div role="alert" className="plugin-error">
-            {String(error)}
-          </div>
-        )}
-        {!plugin && <p>«Сохранить» создаст v1. Выложить плагин можно отдельно.</p>}
-        {plugin?.published && <p>Новая версия будет доступна всем после выпуска.</p>}
-        <div className="template-actions">
+        <h1>{!plugin ? "Создать стикер" : plugin.has_draft ? "Изменить черновик" : "Новая версия"}</h1>
+        <div className="plugin-page-actions">
           <button
             type="button"
             className="btn btn-outline"
-            disabled={!name.trim()}
+            disabled={busy || !name.trim()}
             onClick={() => save(false)}
           >
             Сохранить черновик
           </button>
-          <button type="button" className="btn" disabled={!name.trim()} onClick={() => save(true)}>
-            {plugin ? "Выпустить v" + next : "Сохранить"}
+          <button type="button" className="btn" disabled={busy || !name.trim()} onClick={() => save(true)}>
+            Выпустить v{next}
           </button>
         </div>
+      </div>
+      {error && (
+        <div role="alert" className="plugin-error">
+          {error}
+        </div>
+      )}
+      <fieldset className="plugin-identity" disabled={busy}>
+        <label>
+          Название
+          <input maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <label>
+          Вставка
+          <select value={kind} onChange={(event) => setKind(event.target.value)}>
+            <option>Inline</option>
+            <option>Block</option>
+            <option>Modifier</option>
+          </select>
+        </label>
+        <label className="draft-stable">
+          <input type="checkbox" checked={stable} onChange={(event) => setStable(event.target.checked)} />
+          Stable
+        </label>
       </fieldset>
-    </dialog>
+      <div className="plugin-workspace">
+        <div className="plugin-code" inert={busy}>
+          <SourceTabs label="Код плагина" tab={tab} onChange={setTab} />
+          <SourceEditor
+            ref={editor}
+            draft={draft}
+            tab={tab}
+            recovery={recovery}
+            onEditorError={onEditorError}
+          />
+        </div>
+        <div className="plugin-inspector">
+          <section className="plugin-sample">
+            <TemplateSettings {...preview} />
+          </section>
+          <fieldset className="plugin-metadata" disabled={busy}>
+            <label>
+              Описание
+              <textarea
+                maxLength={2000}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </label>
+            <label>
+              Ссылка на обложку
+              <input maxLength={2048} value={cover} onChange={(event) => setCover(event.target.value)} />
+            </label>
+            <label>
+              Ссылки на ресурсы
+              <textarea value={resources} onChange={(event) => setResources(event.target.value)} />
+            </label>
+          </fieldset>
+        </div>
+      </div>
+    </section>
   );
 }
