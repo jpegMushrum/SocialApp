@@ -160,6 +160,36 @@ test("plugin background follows the bubble unless the document specifies a color
   }
 });
 
+test("message frames fit their content and only scroll when requested", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("frames"), {
+    viewport: { width: 494, height: 800 },
+  });
+  await openSaved(page);
+  await button(page, "Редактор кода").click();
+  await source(page, "HTML", "<div>Привет</div>");
+  await source(page, "CSS", "body { width: 100%; margin-block: 10px } div { height: 24px }");
+  await button(page, "Отправить").click();
+
+  const body = output(page).locator("body");
+  await expect(body).toHaveText("Привет");
+  await expect(body).toHaveCSS("overflow", "hidden");
+  await expect.poll(() => body.evaluate(() => document.documentElement.scrollWidth === innerWidth)).toBe(true);
+  const height = () => body.evaluate(() => innerHeight);
+  await expect.poll(height).toBe(56); // 24px of content, 12px of padding and 20px of margins
+  await body.evaluate((el) => { el.style.margin = "0"; });
+  await expect.poll(height).toBe(36);
+
+  await body.evaluate((el) => {
+    el.style.overflowY = "auto";
+    el.firstElementChild.style.height = "500px";
+  });
+  await expect.poll(height).toBe(380);
+  await expect.poll(() => body.evaluate(() => {
+    window.scrollTo(0, 40);
+    return window.scrollY;
+  })).toBe(40);
+});
+
 test("source tabs, sandbox boundaries and literal text in a narrow viewport", async ({ app }) => {
   const page = await app.newPage(await app.createAccount("source"), {
     viewport: { width: 390, height: 844 },

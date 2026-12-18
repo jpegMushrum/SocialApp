@@ -28,6 +28,8 @@ body {
   min-height: 100vh;
 }
 
+#main:focus { outline: none; }
+
 /* ─── Overlay scrollbars — thin, transparent, appear only on hover/scroll ─── */
 /*
   "overlay" keeps the scrollbar above content so it never shifts layout.

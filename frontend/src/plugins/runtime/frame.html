@@ -10,6 +10,8 @@
     <meta http-equiv="x-dns-prefetch-control" content="off" />
     <style>
       body {
+        box-sizing: border-box;
+        overflow: hidden;
         color-scheme: dark;
         font:
           14px/1.5 system-ui,
@@ -78,16 +80,26 @@
           style.textContent = css;
           document.head.append(style);
           document.body.replaceChildren(template.content);
+          const { body, documentElement: root } = document;
           let pending = false;
           const resize = () => {
             if (pending) return;
             pending = true;
             requestAnimationFrame(() => {
               pending = false;
-              port.postMessage({ height: Math.ceil(document.body.getBoundingClientRect().height) });
+              // The root box includes body margins and can shrink below the current iframe height.
+              let height = root.getBoundingClientRect().height;
+              if (getComputedStyle(body).overflowY === "hidden") {
+                height += Math.max(0, body.scrollHeight - body.clientHeight);
+                // Absolutely positioned content can overflow the viewport without resizing body.
+                if (root.scrollHeight > root.clientHeight) height = Math.max(height, root.scrollHeight);
+              }
+              port.postMessage({ height: Math.ceil(height) });
             });
           };
-          new ResizeObserver(resize).observe(document.body);
+          const observer = new ResizeObserver(resize);
+          observer.observe(root);
+          observer.observe(body);
           resize();
           const script = document.createElement("script");
           script.textContent = js;

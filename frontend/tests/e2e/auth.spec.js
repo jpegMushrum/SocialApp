@@ -23,6 +23,11 @@ test("registration, duplicate username, invalid password and sign-in by email", 
   await Promise.all([socketConnected(page), submit.click()]);
   await expect(page.locator("#logout-btn")).toBeVisible();
   await reloadSignedIn(page);
+  await expect(page.locator("#main")).toBeFocused();
+  await expect(page.locator("#main")).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#post-content")).toBeFocused();
+  await expect(page.locator("#post-content")).toHaveCSS("outline-style", "solid");
   await logout(page);
 
   await (await register()).click();
