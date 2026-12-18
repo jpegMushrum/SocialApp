@@ -5,18 +5,18 @@ import DocumentFrame from "../runtime/DocumentFrame.jsx";
 import { serializeDocument } from "../document.js";
 import { useSession } from "../../shared/hooks.js";
 
-export default function DocumentComposer({ draft, cancel, send, disabled }) {
+export default function DocumentComposer({ draft, cancel, send, disabled, recovery, onEditorError }) {
   const { toast } = useSession();
   const editor = useRef(null);
-  const [tab, setTab] = useState("html");
-  const [library, setLibrary] = useState(draft.library);
+  const [tab, setTab] = useState(() => recovery.current?.tab ?? "html");
+  const [library, setLibrary] = useState(() => draft.library && !recovery.current);
   const [preview, setPreview] = useState(null);
   const [sending, setSending] = useState(false);
   const [discard, setDiscard] = useState(false);
 
   useEffect(() => {
     function escape(event) {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         setLibrary(false);
         setPreview(null);
         setDiscard(false);
@@ -122,6 +122,7 @@ export default function DocumentComposer({ draft, cancel, send, disabled }) {
               role="tab"
               key={key}
               aria-selected={key === tab}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => setTab(key)}
             >
               {title}
@@ -142,7 +143,13 @@ export default function DocumentComposer({ draft, cancel, send, disabled }) {
           </button>
         </div>
         <div inert={sending || !!preview || discard}>
-          <SourceEditor ref={editor} draft={draft} tab={tab} />
+          <SourceEditor
+            ref={editor}
+            draft={draft}
+            tab={tab}
+            recovery={recovery}
+            onEditorError={onEditorError}
+          />
         </div>
       </section>
       {library && (

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import EditorBoundary from "../../plugins/editor/EditorBoundary.jsx";
 import { emptySource, escapeText } from "../../plugins/document.js";
 import { useOutsideClick, useSession } from "../../shared/hooks.js";
 import { formatFileSize, prepareAttachment, sendDraft } from "../content/attachments.js";
@@ -6,8 +7,6 @@ import { Emoji } from "../../shared/Emoji.jsx";
 import { convertEmoji, plainText, selectionIn, serializeDraft, undoShortcode } from "./editor.js";
 import FormatMenu from "./FormatMenu.jsx";
 import EmojiPicker from "./EmojiPicker.jsx";
-
-const DocumentComposer = lazy(() => import("../../plugins/editor/DocumentComposer.jsx"));
 
 function AttachButton({ disabled, add }) {
   const button = useRef(null);
@@ -195,14 +194,7 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
   return (
     <>
       {draft && (
-        <Suspense fallback={<div className="chat-status">Открываем редактор…</div>}>
-          <DocumentComposer
-            draft={draft}
-            cancel={() => setDraft(null)}
-            send={sendDocument}
-            disabled={disabled}
-          />
-        </Suspense>
+        <EditorBoundary draft={draft} cancel={() => setDraft(null)} send={sendDocument} disabled={disabled} />
       )}
       {!draft && <Tray items={items} remove={remove} />}
       <form className="chat-input" id="chat-input-form" hidden={!!draft} onSubmit={submit}>

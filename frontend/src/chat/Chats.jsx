@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { messenger } from "../api.js";
+import { preloadEditor } from "../plugins/editor/loadEditor.js";
 import { useSession } from "../shared/hooks.js";
 import { decodeMessage } from "./messages.js";
 import { previewText } from "./content/parse.js";
@@ -114,6 +115,9 @@ function ChatItem({ chat, active, select }) {
 }
 
 export default function Chats({ chatId }) {
+  useEffect(() => {
+    preloadEditor();
+  }, []);
   const { chat, user } = useSession();
   const { chats, status, refresh } = useChatList(chat.client, user.id);
   const [creating, setCreating] = useState(false);

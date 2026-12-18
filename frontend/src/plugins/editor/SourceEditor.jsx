@@ -1,16 +1,18 @@
 import { useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { EditorState } from "@codemirror/state";
+import { closeBracketsKeymap, closeCompletion } from "@codemirror/autocomplete";
 import { EditorView, keymap, lineNumbers, placeholder, drawSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from "@codemirror/commands";
 import { html } from "@codemirror/lang-html";
 import { css } from "@codemirror/lang-css";
 import { javascript } from "@codemirror/lang-javascript";
 import { oneDark } from "@codemirror/theme-one-dark";
+import { completionExtensions } from "./completions.js";
 
 const languages = { html, css, js: javascript };
 export const tabs = { html: "HTML", css: "CSS", js: "JavaScript" };
 
-function createBuffer(name, doc, selection) {
+function createBuffer(name, { doc, selection }, extensions) {
   return EditorState.create({
     doc,
     selection,
@@ -21,7 +23,8 @@ function createBuffer(name, doc, selection) {
       history(),
       drawSelection(),
       EditorView.lineWrapping,
-      keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
+      ...extensions,
+      keymap.of([...closeBracketsKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
       EditorView.contentAttributes.of({ "aria-label": tabs[name], spellcheck: "false" }),
       placeholder(name === "html" ? "Введите текст или выберите плагин" : tabs[name]),
     ],
@@ -29,30 +32,49 @@ function createBuffer(name, doc, selection) {
 }
 
 // Each tab keeps its own selection and edit history. Only one view owns the DOM.
-export default function SourceEditor({ ref, draft, tab }) {
+export default function SourceEditor({ ref, draft, tab, recovery, onEditorError }) {
   const host = useRef(null);
   const instance = useRef(null);
+
   useLayoutEffect(() => {
     const { source, range } = draft;
-    const buffers = {
-      html: createBuffer("html", source.html, { anchor: range.from, head: range.to }),
-      css: createBuffer("css", source.css),
-      js: createBuffer("js", source.js),
-    };
-    const view = new EditorView({ parent: host.current, state: buffers.html });
-    instance.current = { buffers, view, current: "html" };
+    // Keep only immutable documents and selections across a retry, never a broken view.
+    const saved = (recovery.current ??= {
+      tab: "html",
+      html: { doc: source.html, selection: { anchor: range.from, head: range.to } },
+      css: { doc: source.css },
+      js: { doc: source.js },
+    });
+    const buffers = {};
+    function remember(name, state) {
+      buffers[name] = state;
+      saved[name] = { doc: state.doc, selection: state.selection };
+    }
+    for (const name of Object.keys(tabs)) {
+      buffers[name] = createBuffer(name, saved[name], [
+        completionExtensions(name, () => buffers.html),
+        EditorView.exceptionSink.of(onEditorError),
+        EditorView.updateListener.of(({ state, docChanged, selectionSet }) => {
+          if (docChanged || selectionSet) remember(name, state);
+        }),
+      ]);
+    }
+    const view = new EditorView({ parent: host.current, state: buffers[saved.tab] });
+    instance.current = { buffers, view, current: saved.tab, remember };
     if (!draft.library) view.focus();
     return () => view.destroy();
-  }, [draft]);
+  }, [draft, recovery, onEditorError]);
 
   useLayoutEffect(() => {
     const editor = instance.current;
     if (editor.current === tab) return;
+    closeCompletion(editor.view);
     editor.buffers[editor.current] = editor.view.state;
     editor.current = tab;
+    recovery.current.tab = tab;
     editor.view.setState(editor.buffers[tab]);
     editor.view.focus();
-  }, [tab]);
+  }, [tab, recovery]);
 
   useImperativeHandle(
     ref,
@@ -67,17 +89,20 @@ export default function SourceEditor({ ref, draft, tab }) {
         return { source, range: { from, to } };
       },
       insert({ source, cursor }) {
-        const { buffers, current, view } = instance.current;
+        const { buffers, current, view, remember } = instance.current;
         buffers[current] = view.state;
         for (const name of Object.keys(tabs)) {
           const state = buffers[name];
           if (state.doc.toString() === source[name]) continue;
-          buffers[name] = state.update({
-            changes: { from: 0, to: state.doc.length, insert: source[name] },
-            selection: name === "html" ? { anchor: cursor } : state.selection,
-            annotations: isolateHistory.of("full"),
-            scrollIntoView: true,
-          }).state;
+          remember(
+            name,
+            state.update({
+              changes: { from: 0, to: state.doc.length, insert: source[name] },
+              selection: name === "html" ? { anchor: cursor } : state.selection,
+              annotations: isolateHistory.of("full"),
+              scrollIntoView: true,
+            }).state,
+          );
         }
         view.setState(buffers[current]);
         view.focus();

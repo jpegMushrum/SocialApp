@@ -1,7 +1,7 @@
 import { escapeText } from "./document.js";
 
 const fields = [
-  { type: "String", name: "text", label: "Текст", initial: "" },
+  { type: "String", name: "text", label: "Текст", initial: "", htmlOnly: true },
   { type: "Color", name: "color", label: "Цвет", initial: "#a5b4fc" },
   { type: "Float", name: "speed", label: "Скорость", min: 0.5, max: 3, step: 0.1, initial: 1 },
   { type: "Integer", name: "height", label: "Амплитуда", min: 1, max: 12, step: 1, initial: 4 },
@@ -13,6 +13,12 @@ const fields = [
     initial: "center",
   },
   { type: "Boolean", name: "stars", label: "Звёзды", initial: true },
+];
+
+export const templateTokens = [
+  { name: "id", label: "Идентификатор вставки" },
+  { name: "selection", label: "Выделенный фрагмент", htmlOnly: true },
+  ...fields,
 ];
 
 // Both starter and personal templates are inert data. Only the sandbox runs JavaScript.
@@ -83,9 +89,9 @@ function expand(template, values, id, selection) {
   function render(input = "", markup = false) {
     return input.replace(/\{\{(\w+)\}\}/g, (original, name) => {
       if (name === "id") return id;
-      if (name === "selection" || name === "text") {
+      if (templateTokens.find((token) => token.name === name)?.htmlOnly) {
         if (!markup) throw new Error("Поля текста и выделения доступны только в HTML");
-        return name === "selection" ? selection : escapeText(values.text);
+        return name === "selection" ? selection : escapeText(values[name]);
       }
       return Object.hasOwn(values, name) ? String(values[name]) : original;
     });
