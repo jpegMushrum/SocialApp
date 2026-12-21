@@ -1396,8 +1396,8 @@ input:focus, textarea:focus {
   color: var(--accent);
 }
 
-/* ─── Attach button & menu ─── */
-.attach-btn {
+/* ─── Emoji picker ─── */
+.emoji-btn {
   flex-shrink: 0;
   background: none;
   border: none;
@@ -1410,39 +1410,10 @@ input:focus, textarea:focus {
   line-height: 1;
 }
 
-.attach-btn:hover {
+.emoji-btn:hover {
   color: var(--accent);
   background: rgba(99, 102, 241, 0.1);
 }
-
-.attach-menu {
-  position: fixed;
-  z-index: 3500;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-  overflow: hidden;
-  min-width: 190px;
-}
-
-.attach-item {
-  display: block;
-  width: 100%;
-  padding: 10px 14px;
-  background: none;
-  border: none;
-  color: var(--text);
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.attach-item:hover {
-  background: var(--border);
-}
-
-/* ─── Emoji picker ─── */
 
 /* Hover popup — identical structure to dock, fixed height, no search */
 .emoji-hover-popup {
@@ -1618,80 +1589,6 @@ input:focus, textarea:focus {
   font-size: 13px;
   color: var(--text-muted);
   text-align: center;
-}
-
-/* ─── Pending attachments tray ─── */
-.pending-tray {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 16px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.pending-att {
-  position: relative;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.pending-thumb-img {
-  display: block;
-  width: 64px;
-  height: 64px;
-  object-fit: cover;
-}
-
-.pending-thumb-icon {
-  width: 64px;
-  height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28px;
-}
-
-.pending-att-file {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 8px 28px 8px 10px;
-  max-width: 180px;
-}
-
-.pending-att-name {
-  font-size: 12px;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pending-att-size {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
-.pending-remove {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  background: rgba(0,0,0,0.6);
-  color: #fff;
-  border: none;
-  border-radius: 50%;
-  width: 18px;
-  height: 18px;
-  font-size: 12px;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* ─── Media messages ─── */

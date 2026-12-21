@@ -80,11 +80,11 @@
   padding: 0 12px;
   border-bottom: 1px solid #383842;
 }
-.document-actions .plugin-icon { margin-right: auto; }
 .document-actions .btn { margin-bottom: 5px; }
 .document-actions .btn:disabled { opacity: .5; cursor: not-allowed; }
 .source-error { background: var(--surface); padding: 6px 12px; line-height: 1.4; max-height: 4em; overflow-y: auto; }
 .preview-tab {
+  margin-left: auto;
   background: var(--surface);
   color: #c1c2d2;
   border: 1px solid #383842;

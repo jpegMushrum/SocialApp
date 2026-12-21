@@ -131,17 +131,18 @@ export default function SourceEditor({ ref, draft, tab, recovery, onEditorError 
         );
         return { source, range: { from, to } };
       },
-      insert({ source, cursor }) {
+      replaceSource({ source, cursor }) {
         const { buffers, current, view, remember } = instance.current;
         buffers[current] = view.state;
         for (const name of Object.keys(tabs)) {
           const state = buffers[name];
           if (state.doc.toString() === source[name]) continue;
+          const selection = name === "html" ? { anchor: cursor } : state.selection;
           remember(
             name,
             state.update({
               changes: { from: 0, to: state.doc.length, insert: source[name] },
-              selection: name === "html" ? { anchor: cursor } : state.selection,
+              selection: source[name] ? selection : { anchor: 0 },
               annotations: isolateHistory.of("full"),
               scrollIntoView: true,
             }).state,

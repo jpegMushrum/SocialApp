@@ -143,7 +143,7 @@ export default function EmojiPicker({ editor, caret, disabled }) {
   return (
     <>
       <button
-        className="attach-btn emoji-btn"
+        className="emoji-btn"
         type="button"
         id="emoji-btn"
         ref={button}

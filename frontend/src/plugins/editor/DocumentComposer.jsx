@@ -3,6 +3,7 @@ import SourceEditor, { SourceTabs, tabs } from "./SourceEditor.jsx";
 import Library from "./Library.jsx";
 import LivePreview from "./LivePreview.jsx";
 import IssueText from "../IssueText.jsx";
+import { emptySource } from "../document.js";
 import useDraftCheck from "./useDraftCheck.js";
 import { useSession } from "../../shared/hooks.js";
 import { plugins } from "../../api.js";
@@ -36,12 +37,18 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
     editor.current.focus();
   }
 
+  function clearSource() {
+    setLibrary(false);
+    setPreview(false);
+    editor.current.replaceSource({ source: emptySource, cursor: 0 });
+  }
+
   function apply(insertion, snapshot, template) {
     const { source } = editor.current.snapshot();
     if (Object.keys(tabs).some((name) => snapshot.source[name] !== source[name])) {
       toast("Код изменился. Выберите плагин снова.");
     } else {
-      editor.current.insert(insertion);
+      editor.current.replaceSource(insertion);
       setTab("html");
       if (template.version_id) {
         plugins.used(template.id, template.version_id).catch(() => toast("Не удалось обновить недавние"));
@@ -85,6 +92,28 @@ export default function DocumentComposer({ draft, cancel, send, disabled, recove
             disabled={sending}
           >
             ←
+          </button>
+          <button
+            type="button"
+            className="plugin-icon"
+            aria-label="Очистить всё"
+            title="Очистить всё"
+            onClick={clearSource}
+            disabled={sending || discard}
+          >
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+            </svg>
           </button>
           <button type="button" className="preview-tab" aria-expanded={preview} onClick={togglePreview}>
             Предпросмотр

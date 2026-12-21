@@ -37,6 +37,36 @@ test("Chats preloads the editor once without mounting it", async ({ app }) => {
   expect(await loads()).toBe(1);
 });
 
+test("clearing a message empties all tabs and keeps the editor ready for input", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("clear"), { viewport: { width: 320, height: 760 } });
+  await showChats(page);
+  await openChat(page, "Избранное");
+  await expect(page.getByTitle("Attach", { exact: true })).toHaveCount(0);
+  await button(page, "Редактор кода").click();
+  await expect(code(page)).toBeFocused();
+  await page.keyboard.insertText("<b>test</b>");
+  await tab(page, "CSS").click();
+  await page.keyboard.insertText("b { color: red }");
+  await tab(page, "JavaScript").click();
+  await page.keyboard.insertText("const value = 5");
+  await button(page, "Предпросмотр").click();
+  const preview = page.locator('iframe[title="Предпросмотр"]');
+  await expect(preview).toBeVisible();
+  await expect(button(page, "Отправить")).toBeInViewport({ ratio: 1 });
+  await button(page, "Очистить всё").click();
+  await expect(preview).toHaveCount(0);
+  await expect(code(page)).toBeFocused();
+  await expect(tab(page, "JavaScript")).toHaveAttribute("aria-selected", "true");
+  for (const name of ["JavaScript", "CSS", "HTML"]) {
+    await tab(page, name).click();
+    await expect(code(page).locator(".cm-placeholder")).toBeVisible();
+  }
+  await expect(button(page, "Отправить")).toBeDisabled();
+  await page.keyboard.insertText("fresh");
+  await button(page, "Отправить").click();
+  await expect(page.frameLocator(".message iframe").locator("body")).toHaveText("fresh");
+});
+
 test("language suggestions, HTML selectors and template fields use the active tab", async ({ app }) => {
   const page = await app.newPage(await app.createAccount("complete"));
   await openEditor(page);

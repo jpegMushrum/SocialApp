@@ -1,107 +1,13 @@
 import { useRef, useState } from "react";
 import EditorBoundary from "../../plugins/editor/EditorBoundary.jsx";
 import { emptySource, escapeText } from "../../plugins/document.js";
-import { useOutsideClick, useSession } from "../../shared/hooks.js";
-import { formatFileSize, prepareAttachment, sendDraft } from "../content/attachments.js";
-import { Emoji } from "../../shared/Emoji.jsx";
+import { useSession } from "../../shared/hooks.js";
 import { convertEmoji, plainText, selectionIn, serializeDraft, undoShortcode } from "./editor.js";
 import FormatMenu from "./FormatMenu.jsx";
 import EmojiPicker from "./EmojiPicker.jsx";
 
-function AttachButton({ disabled, add }) {
-  const button = useRef(null);
-  const menu = useRef(null);
-  const media = useRef(null);
-  const file = useRef(null);
-  const [position, setPosition] = useState(null);
-  useOutsideClick(menu, (event) => {
-    if (!button.current?.contains(event.target)) setPosition(null);
-  });
-
-  function toggle() {
-    const rect = button.current.getBoundingClientRect();
-    setPosition(
-      position ? null : { left: Math.min(rect.left, innerWidth - 200), bottom: innerHeight - rect.top + 6 },
-    );
-  }
-
-  function choose(input) {
-    setPosition(null);
-    input.current.click();
-  }
-
-  function attach(event, kind) {
-    const files = Array.from(event.target.files);
-    event.target.value = "";
-    add(files, kind);
-  }
-
-  return (
-    <>
-      <button
-        className="attach-btn"
-        type="button"
-        id="attach-btn"
-        title="Attach"
-        disabled={disabled}
-        ref={button}
-        onClick={toggle}
-      >
-        <Emoji symbol="📎" />
-      </button>
-      {position && (
-        <div className="attach-menu" id="attach-menu" ref={menu} style={position}>
-          <button type="button" className="attach-item" id="attach-media-btn" onClick={() => choose(media)}>
-            📷 Photo / Video / GIF
-          </button>
-          <button type="button" className="attach-item" id="attach-file-btn" onClick={() => choose(file)}>
-            📄 File
-          </button>
-        </div>
-      )}
-      <input
-        type="file"
-        id="media-file-input"
-        accept="image/*,video/*"
-        multiple
-        hidden
-        ref={media}
-        onChange={(e) => attach(e, "media")}
-      />
-      <input type="file" id="raw-file-input" multiple hidden ref={file} onChange={(e) => attach(e, "file")} />
-    </>
-  );
-}
-
-function Tray({ items, remove }) {
-  if (!items.length) return null;
-  return (
-    <div id="pending-tray" className="pending-tray">
-      {items.map((item) => (
-        <div key={item.id} className={"pending-att" + (item.kind === "file" ? " pending-att-file" : "")}>
-          {item.kind === "file" ? (
-            <>
-              <div className="pending-att-name">{item.file.name}</div>
-              <div className="pending-att-size">{formatFileSize(item.file.size)}</div>
-            </>
-          ) : item.thumb ? (
-            <img className="pending-thumb-img" src={item.thumb} alt="" />
-          ) : (
-            <div className="pending-thumb-icon">{item.file.type.startsWith("video/") ? "🎥" : "🖼️"}</div>
-          )}
-          <button type="button" className="pending-remove" onClick={() => remove(item.id)}>
-            ×
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default function Composer({ client, chat, disabled, draft, setDraft }) {
   const { toast } = useSession();
-  const [items, setItems] = useState([]);
-  const [preparing, setPreparing] = useState(false);
   const [sending, setSending] = useState(false);
   const editor = useRef(null);
   const caret = useRef(null);
@@ -109,7 +15,6 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
   const lastTyped = useRef(0);
 
   function openSource(library) {
-    if (items.length) return toast("Сначала отправьте или уберите вложения");
     const root = editor.current;
     const html = escapeText(plainText(root));
     const selected = selectionIn(root) ?? caret.current;
@@ -137,22 +42,6 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
     setDraft(null);
   }
 
-  async function add(files, kind) {
-    setPreparing(true);
-    try {
-      const prepared = await Promise.all(files.map((file) => prepareAttachment(file, kind)));
-      setItems((prev) => [...prev, ...prepared]);
-    } catch (error) {
-      toast(error.message || "Failed to prepare attachments");
-    } finally {
-      setPreparing(false);
-    }
-  }
-
-  function remove(id) {
-    setItems((prev) => prev.filter((item) => item.id !== id));
-  }
-
   function input(event) {
     if (!event.nativeEvent.isComposing) conversion.current = convertEmoji(editor.current);
     const now = Date.now();
@@ -173,15 +62,14 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
 
   async function submit(event) {
     event.preventDefault();
-    if (disabled || sending || preparing) return;
+    if (disabled || sending) return;
     const field = editor.current;
     const text = serializeDraft(field);
-    if (!items.length && !text) return;
+    if (!text) return;
     setSending(true);
     try {
-      await sendDraft(items, text, (content, type) => client.publish(chat, content, type), remove);
+      await client.publish(chat, text, "text");
       if (!field.isConnected) return;
-      setItems([]);
       clearText();
     } catch (error) {
       toast(error.message || "Failed to send message");
@@ -196,9 +84,7 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
       {draft && (
         <EditorBoundary draft={draft} cancel={() => setDraft(null)} send={sendDocument} disabled={disabled} />
       )}
-      {!draft && <Tray items={items} remove={remove} />}
       <form className="chat-input" id="chat-input-form" hidden={!!draft} onSubmit={submit}>
-        <AttachButton disabled={disabled || sending || preparing} add={add} />
         <div
           id="chat-input"
           className="chat-input-field"
@@ -225,7 +111,7 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
             type="button"
             aria-label="Редактор кода"
             title="Редактор кода"
-            disabled={disabled || sending || preparing}
+            disabled={disabled || sending}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => openSource(false)}
           >
@@ -238,7 +124,7 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
             type="button"
             aria-label="Плагины"
             title="Плагины"
-            disabled={disabled || sending || preparing}
+            disabled={disabled || sending}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => openSource(true)}
           >
@@ -246,8 +132,8 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
           </button>
         )}
         {!draft && <EmojiPicker editor={editor} caret={caret} disabled={disabled || sending} />}
-        <button className="btn" type="submit" disabled={disabled || sending || preparing}>
-          {sending && items.length ? "Uploading…" : "Send"}
+        <button className="btn" type="submit" disabled={disabled || sending}>
+          Send
         </button>
       </form>
       {!draft && <FormatMenu editor={editor} />}
