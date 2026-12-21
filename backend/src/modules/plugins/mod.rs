@@ -1,6 +1,7 @@
 mod handlers;
 mod models;
 mod repo;
+mod uniforms;
 
 use axum::{
     extract::DefaultBodyLimit,

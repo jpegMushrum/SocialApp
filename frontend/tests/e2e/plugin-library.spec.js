@@ -120,6 +120,41 @@ test("retries import one version, invalid releases cannot change it", async ({ a
   expect((await owner("GET", "/" + id)).versions).toHaveLength(1);
 });
 
+test("the server validates version fields, slider steps, choices and template references", async ({
+  app,
+  request,
+}) => {
+  const owner = await api(request, await app.createAccount("schema"));
+  const [text] = sample.source.uniforms;
+  const number = { name: "amount", label: "Число", type: "Float", control: "number", initial: -1234.125 };
+  const range = { ...number, control: "range", min: 0, max: 1, step: 0.1, initial: 0.3 };
+  const choice = {
+    name: "side",
+    label: "Сторона",
+    type: "Enum",
+    options: [{ label: "Влево", value: "left" }],
+    initial: "left",
+  };
+  const payload = (uniforms) => ({ ...sample, source: { ...sample.source, uniforms } });
+  for (const fields of [
+    [text, text],
+    [text, { ...text, name: "id" }],
+    [text, { ...number, type: "Integer" }],
+    [text, { ...range, step: 0 }],
+    [text, { ...range, initial: 0.35 }],
+    [text, { ...choice, initial: "right" }],
+    [text, { ...choice, options: [...choice.options, ...choice.options] }],
+    [choice],
+  ])
+    await owner("POST", "", payload(fields), 422);
+  for (const field of [number, range]) {
+    const data = payload([text, field, choice]);
+    const id = await owner("POST", "", data);
+    const { version_id } = await owner("GET", "/" + id);
+    expect(await owner("GET", "/" + id + "/versions/" + version_id)).toEqual(data.source);
+  }
+});
+
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 
 const card = (page, name) => button(page.locator(".plugin-grid"), name);
@@ -135,6 +170,46 @@ async function library(page) {
   await button(page, "Плагины").click();
   await expect(page.locator(".plugin-library")).toBeVisible();
 }
+
+test("the selected version controls the uniform names, types and defaults in the library", async ({
+  app,
+  request,
+}) => {
+  const account = await app.createAccount("schemas");
+  const owner = await api(request, account);
+  const source = {
+    ...sample.source,
+    html: "<b>{{caption}}</b>",
+    uniforms: [{ name: "caption", type: "String", label: "Подпись", initial: "Первая" }],
+  };
+  const id = await owner("POST", "", { ...sample, source });
+  const first = await owner("GET", "/" + id);
+  await owner("PUT", "/" + id, {
+    ...sample,
+    revision: first.revision,
+    source: {
+      ...source,
+      html: "<b>{{count}}</b>",
+      uniforms: [{ name: "count", type: "Integer", label: "Количество", initial: -7, control: "number" }],
+    },
+  });
+  const page = await app.newPage(account);
+  await library(page);
+  await card(page, sample.name).click();
+  await expect(page.getByLabel("Подпись")).toHaveValue("Первая");
+  await button(page, "Отмена").click();
+  await openActions(page, sample.name);
+  await button(page, "Latest (v2)").click();
+  await expect(card(page, sample.name)).toHaveAccessibleDescription(/v2/);
+  await card(page, sample.name).click();
+  await expect(page.getByLabel("Подпись")).toHaveCount(0);
+  const number = page.getByLabel("Количество");
+  await expect(number).toHaveValue("-7");
+  await number.fill("1.5");
+  await expect(button(page, "Применить")).toBeDisabled();
+  await number.fill("100000");
+  await expect(page.frameLocator('iframe[title="Образец"]').locator("b")).toHaveText("100000");
+});
 
 test("two copies of a saved plugin have independent IDs, styles and click handlers", async ({
   app,

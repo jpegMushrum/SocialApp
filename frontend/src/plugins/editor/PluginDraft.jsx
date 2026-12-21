@@ -2,17 +2,26 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { plugins } from "../../api.js";
 import { useTask } from "../../shared/hooks.js";
 import { serializeDocument } from "../document.js";
-import { describeTemplate } from "../templates.js";
+import { readFields, referenceIssue, schemaError } from "../uniforms.js";
+import UniformEditor from "./UniformEditor.jsx";
 import SourceEditor, { SourceTabs } from "./SourceEditor.jsx";
-import TemplateSettings from "./TemplateSettings.jsx";
+import TemplateSettings, { prepareTemplate } from "./TemplateSettings.jsx";
 import { versionSource } from "./library.js";
 
-function sample(template) {
-  const html = template.kind === "Modifier" ? "Пример" : "";
+function sample(source, kind, fields) {
+  const html = kind === "Modifier" ? "Пример" : "";
+  const problem = schemaError(fields);
   return {
-    template: describeTemplate({ ...template, defaults: { text: "Пример" } }),
+    template: { ...source, kind, fields: problem ? [] : fields },
     snapshot: { source: { html, css: "", js: "" }, range: { from: 0, to: html.length } },
+    issue: problem ? { message: problem } : referenceIssue(source, fields),
   };
+}
+
+function checkRelease(source) {
+  serializeDocument(source);
+  const { error } = prepareTemplate(sample(source, source.kind, source.uniforms));
+  if (error) throw new Error(error.message);
 }
 
 export default function PluginDraft({ plugin, source, cancel, recovery, onEditorError }) {
@@ -28,7 +37,15 @@ export default function PluginDraft({ plugin, source, cancel, recovery, onEditor
   const [stable, setStable] = useState(false);
   const [tab, setTab] = useState(recovery.current?.tab ?? "html");
   const [code, setCode] = useState(source);
-  const preview = useMemo(() => sample({ ...code, kind }), [code, kind]);
+  const [editingFields, setEditingFields] = useState(false);
+  const [custom, setCustom] = useState(() => {
+    if (recovery.current?.uniforms) return recovery.current.uniforms;
+    if (!plugin) return null;
+    if (plugin.has_draft && source.uniforms?.length === 0) return [];
+    return readFields(source);
+  });
+  const fields = useMemo(() => custom ?? readFields(code), [custom, code]);
+  const preview = useMemo(() => sample(code, kind, fields), [code, kind, fields]);
   const { run, busy, error } = useTask();
   const next = (plugin?.versions[0]?.version ?? 0) + 1;
 
@@ -39,6 +56,7 @@ export default function PluginDraft({ plugin, source, cancel, recovery, onEditor
       clearTimeout(timer);
       timer = setTimeout(() => setCode(input.snapshot().source), 400);
     }
+    setCode(input.snapshot().source);
     const unsubscribe = input.subscribe(update);
     return () => {
       clearTimeout(timer);
@@ -46,18 +64,38 @@ export default function PluginDraft({ plugin, source, cancel, recovery, onEditor
     };
   }, []);
 
+  useEffect(() => {
+    editor.current.markIssue(preview.issue);
+  }, [preview]);
+
+  function changeFields(next) {
+    recovery.current.uniforms = next;
+    setCustom(next);
+  }
+
+  function showFields() {
+    setCode(editor.current.snapshot().source);
+    setEditingFields(true);
+  }
+
+  function showCode(name) {
+    setEditingFields(false);
+    setTab(name);
+    if (tab === name) requestAnimationFrame(() => editor.current?.focus());
+  }
+
   function snapshot() {
     const links = resources
       .split("\n")
       .map((link) => link.trim())
       .filter(Boolean);
-    return versionSource({ ...editor.current.snapshot().source, kind, resources: links });
+    return versionSource({ ...editor.current.snapshot().source, kind, resources: links, uniforms: custom });
   }
 
   function save(release) {
     run(async () => {
       const current = snapshot();
-      if (release) serializeDocument(current);
+      if (release) checkRelease(current);
       await plugins.save(plugin?.id, {
         name: name.trim(),
         description,
@@ -88,12 +126,17 @@ export default function PluginDraft({ plugin, source, cancel, recovery, onEditor
           <button
             type="button"
             className="btn btn-outline"
-            disabled={busy || !name.trim()}
+            disabled={busy || !name.trim() || !!schemaError(fields)}
             onClick={() => save(false)}
           >
             Сохранить черновик
           </button>
-          <button type="button" className="btn" disabled={busy || !name.trim()} onClick={() => save(true)}>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || !name.trim() || !!preview.issue}
+            onClick={() => save(true)}
+          >
             Выпустить v{next}
           </button>
         </div>
@@ -123,18 +166,35 @@ export default function PluginDraft({ plugin, source, cancel, recovery, onEditor
       </fieldset>
       <div className="plugin-workspace">
         <div className="plugin-code" inert={busy}>
-          <SourceTabs label="Код плагина" tab={tab} onChange={setTab} />
-          <SourceEditor
-            ref={editor}
-            draft={draft}
-            tab={tab}
-            recovery={recovery}
-            onEditorError={onEditorError}
-          />
+          <SourceTabs label="Код плагина" tab={editingFields ? "uniforms" : tab} onChange={showCode}>
+            <button type="button" role="tab" aria-selected={editingFields} onClick={showFields}>
+              Uniforms
+            </button>
+          </SourceTabs>
+          {editingFields && (
+            <UniformEditor
+              fields={fields}
+              change={changeFields}
+              rename={(previous, next) => {
+                editor.current.renameUniform(previous, next);
+                setCode(editor.current.snapshot().source);
+              }}
+            />
+          )}
+          <div hidden={editingFields}>
+            <SourceEditor
+              fields={preview.template.fields}
+              ref={editor}
+              draft={draft}
+              tab={tab}
+              recovery={recovery}
+              onEditorError={onEditorError}
+            />
+          </div>
         </div>
         <div className="plugin-inspector">
           <section className="plugin-sample">
-            <TemplateSettings {...preview} />
+            <TemplateSettings key={JSON.stringify(fields)} {...preview} />
           </section>
           <fieldset className="plugin-metadata" disabled={busy}>
             <label>

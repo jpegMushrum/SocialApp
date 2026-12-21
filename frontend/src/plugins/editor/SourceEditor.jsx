@@ -9,6 +9,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { completionExtensions } from "./completions.js";
 import { markIssue, syntaxIssue } from "./diagnostics.js";
+import { tokenPattern } from "../uniforms.js";
 
 const languages = { html, css, js: javascript };
 export const tabs = { html: "HTML", css: "CSS", js: "JavaScript" };
@@ -22,7 +23,9 @@ export function SourceTabs({ label, tab, onChange, children }) {
           role="tab"
           key={key}
           aria-selected={key === tab}
-          onMouseDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => {
+            if (tab !== "uniforms") event.preventDefault();
+          }}
           onClick={() => onChange(key)}
         >
           {title}
@@ -64,10 +67,15 @@ function createBuffer(name, { doc, selection }, extensions) {
 }
 
 // Each tab keeps its own selection and edit history. Only one view owns the DOM.
-export default function SourceEditor({ ref, draft, tab, recovery, onEditorError }) {
+export default function SourceEditor({ ref, draft, tab, recovery, onEditorError, fields }) {
   const host = useRef(null);
   const instance = useRef(null);
   const onChange = useRef(null);
+  const parameters = useRef(fields);
+
+  useLayoutEffect(() => {
+    parameters.current = fields;
+  }, [fields]);
 
   useLayoutEffect(() => {
     const { source, range } = draft;
@@ -85,7 +93,12 @@ export default function SourceEditor({ ref, draft, tab, recovery, onEditorError 
     }
     for (const name of Object.keys(tabs)) {
       buffers[name] = createBuffer(name, saved[name], [
-        completionExtensions(name, () => buffers.html),
+        completionExtensions(
+          name,
+          () => buffers.html,
+          [],
+          () => parameters.current,
+        ),
         EditorView.exceptionSink.of(onEditorError),
         EditorView.updateListener.of(({ state, docChanged, selectionSet }) => {
           if (docChanged || selectionSet) remember(name, state);
@@ -110,6 +123,18 @@ export default function SourceEditor({ ref, draft, tab, recovery, onEditorError 
     editor.view.focus();
   }, [tab, recovery]);
 
+  function editBuffers(edit) {
+    const { buffers, current, view, remember } = instance.current;
+    buffers[current] = view.state;
+    for (const [name, state] of Object.entries(buffers)) {
+      const transaction = edit(name, state);
+      if (transaction)
+        remember(name, state.update({ ...transaction, annotations: isolateHistory.of("full") }).state);
+    }
+    view.setState(buffers[current]);
+    onChange.current?.();
+  }
+
   useImperativeHandle(
     ref,
     () => ({
@@ -131,26 +156,28 @@ export default function SourceEditor({ ref, draft, tab, recovery, onEditorError 
         );
         return { source, range: { from, to } };
       },
+      renameUniform(previous, next) {
+        editBuffers((_, state) => {
+          const changes = [];
+          for (const match of state.doc.toString().matchAll(tokenPattern)) {
+            if (match[1] !== previous) continue;
+            const from = match.index + 2;
+            changes.push({ from, to: from + previous.length, insert: next });
+          }
+          if (changes.length) return { changes };
+        });
+      },
       replaceSource({ source, cursor }) {
-        const { buffers, current, view, remember } = instance.current;
-        buffers[current] = view.state;
-        for (const name of Object.keys(tabs)) {
-          const state = buffers[name];
-          if (state.doc.toString() === source[name]) continue;
+        editBuffers((name, state) => {
+          if (state.doc.toString() === source[name]) return;
           const selection = name === "html" ? { anchor: cursor } : state.selection;
-          remember(
-            name,
-            state.update({
-              changes: { from: 0, to: state.doc.length, insert: source[name] },
-              selection: source[name] ? selection : { anchor: 0 },
-              annotations: isolateHistory.of("full"),
-              scrollIntoView: true,
-            }).state,
-          );
-        }
-        view.setState(buffers[current]);
-        view.focus();
-        onChange.current?.();
+          return {
+            changes: { from: 0, to: state.doc.length, insert: source[name] },
+            selection: source[name] ? selection : { anchor: 0 },
+            scrollIntoView: true,
+          };
+        });
+        instance.current.view.focus();
       },
     }),
     [],

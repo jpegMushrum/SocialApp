@@ -1,35 +1,12 @@
-import { escapeText } from "./document.js";
+import { expand } from "./expand.js";
 import { scopeInsertion } from "./scope/insertion.js";
+import { readFields, referenceIssue, schemaError, validValue } from "./uniforms.js";
 
-const fields = [
-  { type: "String", name: "text", label: "Текст", initial: "", htmlOnly: true },
-  { type: "Color", name: "color", label: "Цвет", initial: "#a5b4fc" },
-  { type: "Float", name: "speed", label: "Скорость", min: 0.5, max: 3, step: 0.1, initial: 1 },
-  { type: "Integer", name: "height", label: "Амплитуда", min: 1, max: 12, step: 1, initial: 4 },
-  {
-    type: "Enum",
-    name: "align",
-    label: "Выравнивание",
-    options: ["left", "center", "right"],
-    initial: "center",
-  },
-  { type: "Boolean", name: "stars", label: "Звёзды", initial: true },
-];
-
-export const templateTokens = [
-  { name: "id", label: "Идентификатор вставки" },
-  { name: "selection", label: "Выделенный фрагмент", htmlOnly: true },
-  ...fields,
-];
-
-// Both starter and personal templates are inert data. Only the sandbox runs JavaScript.
 export function describeTemplate(template) {
-  const { html, css, js, defaults = {} } = template;
-  const source = [html, css, js].join("\n");
-  const uniforms = fields
-    .filter((field) => source.includes("{{" + field.name + "}}"))
-    .map((field) => ({ ...field, initial: defaults[field.name] ?? field.initial }));
-  return { ...template, fields: uniforms };
+  const fields = readFields(template);
+  const error = schemaError(fields);
+  if (error) throw new Error(error);
+  return { ...template, fields };
 }
 
 export const templates = [
@@ -80,45 +57,6 @@ button.onclick = () => { value.textContent = Number(value.textContent) + 1; };`,
   },
 ].map(describeTemplate);
 
-function expand(template, values, id, selection) {
-  // Single-pass substitution keeps tokens typed by users literal. Free-form text
-  // is only allowed in HTML, never interpolated into scripts or styles.
-  function render(input = "", markup = false) {
-    return input.replace(/\{\{(\w+)\}\}/g, (original, name) => {
-      if (name === "id") return id;
-      if (templateTokens.find((token) => token.name === name)?.htmlOnly) {
-        if (!markup) throw new Error("Поля текста и выделения доступны только в HTML");
-        return name === "selection" ? selection : escapeText(values[name]);
-      }
-      return Object.hasOwn(values, name) ? String(values[name]) : original;
-    });
-  }
-  return { html: render(template.html, true), css: render(template.css), js: render(template.js) };
-}
-
-function validate(field, value) {
-  switch (field.type) {
-    case "String":
-      return typeof value === "string" && value.trim() && value.length <= 2000;
-    case "Color":
-      return /^#[a-f0-9]{6}$/i.test(value);
-    case "Boolean":
-      return typeof value === "boolean";
-    case "Enum":
-      return field.options.includes(value);
-    case "Integer":
-    case "Float":
-      return (
-        Number.isFinite(value) &&
-        value >= field.min &&
-        value <= field.max &&
-        (field.type !== "Integer" || Number.isInteger(value))
-      );
-    default:
-      return false;
-  }
-}
-
 export function insertionId(source) {
   let id;
   do {
@@ -131,7 +69,9 @@ export function applyTemplate(source, range, template, values, id = insertionId(
   const { from, to } = range;
   const selected = source.html.slice(from, to);
   if (template.kind === "Modifier" && !selected.trim()) throw new Error("Выделите фрагмент на вкладке HTML");
-  const missing = template.fields.find((field) => !validate(field, values[field.name]));
+  const issue = referenceIssue(template, template.fields);
+  if (issue) throw new Error(issue.message);
+  const missing = template.fields.find((field) => !validValue(field, values[field.name]));
   if (missing) throw new Error("Проверьте поле «" + missing.label + "»");
   // A modifier owns its wrapper, never the existing nodes inside the selection.
   const slot = selected ? crypto.randomUUID() : "";

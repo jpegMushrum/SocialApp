@@ -1,0 +1,97 @@
+import { htmlLanguage } from "@codemirror/lang-html";
+import { parser as cssParser } from "@lezer/css";
+import { tokenizer } from "acorn";
+import { escapeAttribute } from "entities";
+import { escapeText } from "./document.js";
+import { tokenPattern } from "./uniforms.js";
+
+// Keep the original offsets while finding quoted strings in a template.
+function mask(source) {
+  return source.replace(tokenPattern, (token) => "x".repeat(token.length));
+}
+
+function jsRenderer(source) {
+  const tokens = tokenizer(mask(source), { ecmaVersion: "latest" });
+  let token = tokens.getToken();
+  return (value, type, at, length) => {
+    while (token.end <= at && token.type.label !== "eof") token = tokens.getToken();
+    if (token.start > at || token.end < at + length || token.type.label === "regexp")
+      throw new Error("Параметр JavaScript должен быть значением или частью строки.");
+    if (token.type.label === "string" || token.type.label === "template") {
+      // Unicode escapes work inside single, double and backtick quotes, including literal dollar signs.
+      if (source[at - 1] === "\\") throw new Error("Уберите обратную косую черту перед параметром.");
+      return String(value).replace(
+        /[\x00-\x1f\\'"\x60$<\u2028\u2029]/g,
+        (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+      );
+    }
+    if (token.start !== at || token.end !== at + length)
+      throw new Error("Используйте параметр JavaScript как отдельное значение.");
+    if (typeof value === "number" && value < 0) return "(" + value + ")";
+    return JSON.stringify(value).replaceAll("<", "\\u003c");
+  };
+}
+
+function cssValue(value, type, quoted) {
+  if (!quoted && type !== "String" && (type !== "Enum" || /^-?[a-zA-Z_][\w-]*$/.test(value)))
+    return String(value);
+  const text = String(value).replace(/[\x00-\x1f\\"'</]/g, (c) => "\\" + c.charCodeAt(0).toString(16) + " ");
+  return quoted ? text : '"' + text + '"';
+}
+
+function cssRenderer(source) {
+  const tree = cssParser.parse(mask(source));
+  return (value, type, at) => {
+    if (source[at - 1] === "\\") throw new Error("Уберите обратную косую черту перед параметром.");
+    return cssValue(value, type, tree.resolveInner(at, 1).name === "StringLiteral");
+  };
+}
+
+function htmlRenderer(source) {
+  const tree = htmlLanguage.parser.parse(mask(source));
+  return (value, type, at) => {
+    const node = tree.resolve(at, 1);
+    if (node.name === "Text") return escapeText(String(value));
+    if (node.name !== "AttributeValue" && node.name !== "UnquotedAttributeValue") {
+      // A style element is parsed as a nested CSS document.
+      const inner = tree.resolveInner(at, 1);
+      for (let parent = inner; parent; parent = parent.parent) {
+        if (parent.name === "StyleSheet") return cssValue(value, type, inner.name === "StringLiteral");
+      }
+      throw new Error("Вставьте параметр в текст или значение атрибута HTML.");
+    }
+    const key = node.parent.getChild("AttributeName");
+    const name = source.slice(key.from, key.to).toLowerCase();
+    if (
+      /^(on|srcdoc$)/.test(name) ||
+      (/^(href|xlink:href|src|action|formaction|data)$/.test(name) && ["String", "Enum"].includes(type))
+    )
+      throw new Error("Параметр нельзя подставить в атрибут " + name + ".");
+    const text = name === "style" ? cssValue(value, type, false) : String(value);
+    const escaped = escapeAttribute(text)
+      .replaceAll("'", "&#39;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
+    return node.name === "UnquotedAttributeValue"
+      ? escaped.replace(/[\s=\x60]/g, (c) => "&#" + c.charCodeAt(0) + ";")
+      : escaped;
+  };
+}
+
+export function expand(template, values, id, selection) {
+  const types = new Map(template.fields.map((field) => [field.name, field.type]));
+  function render(input, renderer) {
+    if (!input?.includes("{{")) return input ?? "";
+    const format = renderer(input);
+    return input.replace(tokenPattern, (original, name, at) => {
+      if (name === "selection") return selection;
+      if (name === "id") return renderer === jsRenderer ? format(id, "id", at, original.length) : id;
+      return format(values[name], types.get(name), at, original.length);
+    });
+  }
+  return {
+    html: render(template.html, htmlRenderer),
+    css: render(template.css, cssRenderer),
+    js: render(template.js, jsRenderer),
+  };
+}

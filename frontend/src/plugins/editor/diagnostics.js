@@ -77,7 +77,7 @@ export function markIssue({ buffers, current, view }, issue) {
     if (issue?.tab === tab && issue.line > 0 && issue.line <= state.doc.lines) {
       const line = state.doc.line(issue.line);
       const from = Math.min(line.from + (issue.column || 1) - 1, Math.max(line.from, line.to - 1));
-      const to = issue.column ? Math.min(line.to, from + 1) : line.to;
+      const to = issue.column ? Math.min(line.to, from + (issue.length ?? 1)) : line.to;
       diagnostics.push({ from, to, severity: "error", message: issue.message });
     }
     if (!diagnostics.length && !diagnosticCount(state)) continue;

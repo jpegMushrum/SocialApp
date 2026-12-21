@@ -88,13 +88,12 @@ impl SavePlugin {
         if s.html.len() + s.css.len() + s.js.len() > 65536
             || s.resources.len() > 64
             || s.resources.iter().any(|url| url.len() > 2048)
-            || s.uniforms.len() > 64
-            || s.uniforms.iter().any(|field| !field.is_object())
         {
             return Err(AppError::Validation(
                 "Проверьте размер шаблона, параметры и ресурсы".into(),
             ));
         }
+        super::uniforms::validate(s, self.release)?;
         if self.release {
             if s.html.trim().is_empty() && s.js.trim().is_empty() {
                 return Err(AppError::Validation("Добавьте HTML или JavaScript".into()));

@@ -92,7 +92,8 @@ test("language suggestions, HTML selectors and template fields use the active ta
   await tab(page, "JavaScript").click();
   await page.keyboard.press("Control+Space");
   await expect(options(page)).toContainText("{{speed}}");
-  await expect(options(page)).not.toContainText("{{text}}");
+  await expect(options(page)).toContainText("{{text}}");
+  await expect(options(page)).not.toContainText("{{selection}}");
   await page.keyboard.press("Escape");
   await page.keyboard.type("const waveSpeed = 1; wav");
   await accept(page, "waveSpeed");

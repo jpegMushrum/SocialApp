@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { plugins } from "../../api.js";
 import { useResource, useSession } from "../../shared/hooks.js";
-import { describeTemplate } from "../templates.js";
+import { readFields } from "../uniforms.js";
 
 export function useLibraryResource(load, key) {
   const { chat } = useSession();
@@ -20,9 +20,8 @@ export function useLibraryResource(load, key) {
   return resource;
 }
 
-export function versionSource({ html, css, js, kind, resources = [] }) {
-  const { fields } = describeTemplate({ html, css, js });
-  return { html, css, js, kind, uniforms: fields, resources };
+export function versionSource({ html, css, js, kind, uniforms, resources = [] }) {
+  return { html, css, js, kind, uniforms: uniforms ?? readFields({ html, css, js }), resources };
 }
 
 export function localTemplates(key) {

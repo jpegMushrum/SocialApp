@@ -7,7 +7,7 @@ import {
 import { bracketMatching, ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { tooltips } from "@codemirror/view";
-import { templateTokens } from "../templates.js";
+import { serviceTokens, starterFields } from "../uniforms.js";
 
 function insertToken(view, option, from, to) {
   // CSS and JavaScript may already have paired one or both opening braces.
@@ -18,13 +18,13 @@ function insertToken(view, option, from, to) {
   });
 }
 
-function templateOptions(tab) {
-  return templateTokens
+function templateOptions(tab, fields = starterFields) {
+  return [...serviceTokens, ...fields]
     .filter((token) => !token.htmlOnly || tab === "html")
     .map(({ name, label, type, options }) => ({
       label: "{{" + name + "}}",
       detail: label,
-      info: options?.join(", ") || type,
+      info: options?.map((option) => option.label).join(", ") || type,
       type: "variable",
       apply: insertToken,
     }));
@@ -64,11 +64,10 @@ function selectors(state, prefix) {
   return [...values].map((label) => ({ label, detail: "HTML", type: "class", boost: 10 }));
 }
 
-export function completionExtensions(tab, getHtml, extraSources = []) {
-  const tokens = templateOptions(tab);
+export function completionExtensions(tab, getHtml, extraSources = [], getFields = () => starterFields) {
   function complete(context) {
     const token = context.matchBefore(/\{\{\w*$/);
-    if (token) return { from: token.from, options: tokens, validFor: /^\{\{\w*$/ };
+    if (token) return { from: token.from, options: templateOptions(tab, getFields()), validFor: /^\{\{\w*$/ };
 
     const selector = tab === "css" && cssSelector(context);
     if (selector) {
@@ -80,7 +79,7 @@ export function completionExtensions(tab, getHtml, extraSources = []) {
     }
 
     if (!context.explicit || context.matchBefore(/[\p{L}\p{N}_$-]$/u)) return null;
-    return { from: context.pos, options: tokens };
+    return { from: context.pos, options: templateOptions(tab, getFields()) };
   }
 
   const sources = [complete, ...extraSources].map((autocomplete) => ({ autocomplete }));
