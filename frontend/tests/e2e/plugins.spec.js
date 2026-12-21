@@ -136,6 +136,27 @@ async function framePixel(frame) {
   );
 }
 
+test("saving a composed counter as a template preserves independent nested contexts", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("nested"));
+  await openSaved(page);
+  await button(page, "Плагины").click();
+  await template(page, "Счётчик").click();
+  await button(page, "Применить").click();
+  await button(page, "Плагины").click();
+  await button(page, "Создать стикер").click();
+  await page.getByLabel("Название", { exact: true }).fill("Копия");
+  await button(page, "Выпустить v1").click();
+  await template(page, "Копия").click();
+  await button(page, "Применить").click();
+  await button(page, "Отправить").click();
+  const buttons = output(page).locator("button");
+  await expect(buttons).toHaveCount(2);
+  await buttons.last().click();
+  await expect(buttons.locator("b")).toHaveText(["0", "1"]);
+  await buttons.first().click();
+  await expect(buttons.locator("b")).toHaveText(["1", "1"]);
+});
+
 test("plugin background follows the bubble unless the document specifies a color", async ({ app }) => {
   const page = await app.newPage(await app.createAccount("surface"), {
     viewport: { width: 390, height: 800 },

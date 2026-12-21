@@ -1,0 +1,66 @@
+import { scopeAttribute, scopeCSS, scopeSelector } from "../scope/css.js";
+import { localNames, owner } from "../scope/names.js";
+
+// The runtime is bundled once into the sandbox. Nested runs occur when a user
+// saves a composed message as a new template and applies it again.
+function run(key, execute, parent) {
+  const names = localNames(key, parent);
+  const selector = (input) => scopeSelector(String(input), names);
+  const querySelector = (input) => document.querySelector(selector(input));
+
+  function applyAttributes(element, attributes) {
+    element.setAttribute(owner, names.instance);
+    for (const [name, value] of attributes) {
+      const key = name === "className" ? "class" : name;
+      element.setAttribute(key, scopeAttribute(key.toLowerCase(), String(value), names));
+    }
+  }
+
+  function createElement(tag, attributes = {}) {
+    const element = document.createElement(tag);
+    applyAttributes(element, Object.entries(attributes));
+    return element;
+  }
+
+  function setHTML(target, markup) {
+    const element = typeof target === "string" ? querySelector(target) : target;
+    if (!element) throw new Error("plugin.setHTML: элемент не найден");
+    const template = document.createElement("template");
+    template.innerHTML = markup;
+    template.content
+      .querySelectorAll("meta, base, link, iframe, object, embed, script")
+      .forEach((el) => el.remove());
+    for (const child of template.content.querySelectorAll("*")) {
+      applyAttributes(
+        child,
+        Array.from(child.attributes, ({ name, value }) => [name, value]),
+      );
+      if (child.localName === "style") child.textContent = scopeCSS(child.textContent, names);
+    }
+    element.replaceChildren(template.content);
+    return element;
+  }
+
+  function addCSS(css) {
+    const style = document.createElement("style");
+    style.textContent = scopeCSS(String(css), names);
+    document.head.append(style);
+    return style;
+  }
+
+  return execute(
+    Object.freeze({
+      id: (name) => names.qualify(String(name)),
+      className: (tokens) => names.attribute("class", String(tokens)),
+      getElementById: (name) => document.getElementById(names.qualify(String(name))),
+      querySelector,
+      querySelectorAll: (input) => document.querySelectorAll(selector(input)),
+      createElement,
+      setHTML,
+      addCSS,
+      run: (child, callback) => run(child, callback, names),
+    }),
+  );
+}
+
+Object.defineProperty(globalThis, "plugin", { value: Object.freeze({ run }) });

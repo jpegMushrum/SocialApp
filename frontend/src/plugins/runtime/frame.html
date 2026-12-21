@@ -39,7 +39,7 @@
         if (event.source !== parent || !event.ports[0]) return;
         window.removeEventListener("message", initialize);
         const port = event.ports[0];
-        const { html, css, js, menu } = event.data;
+        const { html, css, js, runtime, menu } = event.data;
         // Native events stop at the iframe. Only forward trusted gestures, never actions.
         if (menu) {
           window.addEventListener(
@@ -74,6 +74,10 @@
         );
         document.addEventListener("submit", (event) => event.preventDefault(), true);
         try {
+          const api = document.createElement("script");
+          api.textContent = runtime;
+          document.head.append(api);
+          api.remove();
           const template = document.createElement("template");
           template.innerHTML = html;
           template.content

@@ -146,13 +146,13 @@ test("two copies of a saved plugin have independent IDs, styles and click handle
     kind: "Inline",
     html: '<button id="counter" class="action" data-target="counter"><b class="value">0</b></button>',
     css: ".action { color: {{color}}; } #counter.active .value { font-size: 23px; }",
-    js: `const button = document.getElementById("counter");
-const number = document.querySelector("#counter .value");
+    js: `const button = plugin.getElementById("counter");
+const number = plugin.querySelector("#counter .value");
 let count = 0;
 button.addEventListener("click", () => {
   const name = button.dataset.target;
-  if (document.getElementById(name) !== button || document.querySelector("#" + name) !== button) return;
-  button.classList.toggle("active");
+  if (plugin.getElementById(name) !== button || plugin.querySelector("#" + name) !== button) return;
+  button.classList.toggle(plugin.className("active"));
   number.textContent = ++count;
 });`,
   };
@@ -191,6 +191,60 @@ button.addEventListener("click", () => {
   expect(await owner("GET", "/" + id + "/versions/" + plugin.version_id)).toMatchObject(source);
 });
 
+test("dynamic DOM, CSS and compound selectors stay local across async calls and reload", async ({
+  app,
+  request,
+}) => {
+  const account = await app.createAccount("runtime");
+  const owner = await api(request, account);
+  const source = {
+    kind: "Block",
+    html: '<section id="player" data-name="play"></section>',
+    css: "#player .play { color: {{color}}; }",
+    js: `const root = plugin.getElementById("player");
+const name = root.dataset.name;
+plugin.addCSS("button { background-color: {{color}}; } .playing { font-size: 21px; }");
+plugin.setHTML(root, '<label for="track">Click</label><button id="track" class="' + name + '">0</button>');
+const button = plugin.querySelector("#player > ." + name + ":not([disabled])");
+const status = plugin.createElement("output", { id: "status", className: "result" });
+root.append(status);
+button.onclick = async () => {
+  await Promise.resolve();
+  const tracks = plugin.querySelectorAll("button, #player > .result");
+  if (tracks.length !== 2 || tracks[1] !== status || plugin.querySelector("label").control !== button) return;
+  if (document.getElementById("track") || document.getElementById(plugin.id("track")) !== button) return;
+  if (document.querySelectorAll("button").length !== 2 || plugin.querySelector("button") !== button) return;
+  button.classList.add(plugin.className("playing"));
+  status.textContent = ++button.textContent;
+};`,
+  };
+  await owner("POST", "", { name: "Плеер", source, release: true });
+  const page = await app.newPage(account);
+  await library(page);
+  for (const color of ["#ff0000", "#0000ff"]) {
+    await card(page, "Плеер").click();
+    await page.locator('.uniform input[type="color"]').fill(color);
+    await button(page, "Применить").click();
+    if (color === "#ff0000") await button(page, "Плагины").click();
+  }
+  await button(page, "Отправить").click();
+  await expect(page.locator(".message iframe")).toHaveCount(1);
+  await reloadSignedIn(page);
+  await showChats(page);
+  await openChat(page, "Избранное");
+  const frame = page.frameLocator(".message iframe");
+  const buttons = frame.locator("button");
+  await expect(buttons).toHaveCount(2);
+  await expect(buttons.first()).toHaveCSS("background-color", "rgb(255, 0, 0)");
+  await expect(buttons.last()).toHaveCSS("background-color", "rgb(0, 0, 255)");
+  await expect(buttons.first()).toHaveCSS("color", "rgb(255, 0, 0)");
+  await buttons.last().click();
+  await expect(frame.locator("output")).toHaveText(["", "1"]);
+  await expect(buttons.last()).toHaveCSS("font-size", "21px");
+  await buttons.first().click();
+  await expect(frame.locator("output")).toHaveText(["1", "1"]);
+});
+
 test("inline handlers call the functions belonging to their own copy", async ({ app, request }) => {
   const account = await app.createAccount("handlers");
   const owner = await api(request, account);
@@ -199,7 +253,7 @@ test("inline handlers call the functions belonging to their own copy", async ({ 
     html: '<button onclick="increment(this)">+</button><b id="out">0</b><button id="reset" onclick="reset()">Reset</button>',
     css: "",
     js: `let count = 0;
-const output = document.getElementById('out');
+const output = plugin.getElementById('out');
 function increment(el) { output.textContent = ++count; el.textContent = "Clicked"; }
 function reset() { count = 0; output.textContent = count; }`,
   };

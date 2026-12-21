@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import bootstrap from "./frame.html?raw";
+import runtime from "./plugin-api.js?bundle";
 
 // A fixed data URL gives each sandbox an opaque origin without an app session.
 const frameUrl = "data:text/html;charset=utf-8," + encodeURIComponent(bootstrap);
@@ -71,7 +72,7 @@ export default function DocumentFrame({
       }
     };
     const { html, css, js } = source;
-    frame.contentWindow.postMessage({ html, css, js, menu: Boolean(onMenu) }, "*", [port2]);
+    frame.contentWindow.postMessage({ html, css, js, runtime, menu: Boolean(onMenu) }, "*", [port2]);
   }
 
   if (error && onError) return null;

@@ -1,4 +1,3 @@
-// Declarations are local. References to the surrounding message keep their original names.
 const idRefs = new Set([
   "id",
   "for",
@@ -19,44 +18,31 @@ const idRefs = new Set([
 ]);
 const tokens = /[^\t\n\f\r ]+/g;
 
-export function localNames(instance) {
-  const ids = new Set();
-  const classes = new Set();
-  const prefix = instance + "-";
+export const owner = "data-df";
 
-  function declare(attribute, value) {
-    const names = attribute === "id" ? ids : classes;
-    for (const token of value.match(tokens) ?? []) {
-      // The {{id}} token and names derived from it already belong to this insertion.
-      if (token !== instance && !token.startsWith(prefix)) names.add(token);
-    }
+// A name is local even if its element will only be created on a future click.
+export function localNames(key, parent) {
+  const instance = parent ? parent.qualify(key) : key;
+  function qualify(name) {
+    if (!name || name === instance || name.startsWith(instance + "-")) return name;
+    // Apply nested prefixes in the same order as the HTML, including expanded {{id}} tokens.
+    const local = name === key || name.startsWith(key + "-") ? name : key + "-" + name;
+    return parent ? parent.qualify(local) : local;
   }
 
   function attribute(name, value) {
-    if (name === "class")
-      return value.replace(tokens, (token) => (classes.has(token) ? prefix + token : token));
-    if (idRefs.has(name)) return value.replace(tokens, (token) => (ids.has(token) ? prefix + token : token));
-    if ((name === "href" || name === "xlink:href") && value.startsWith("#") && ids.has(value.slice(1))) {
-      return "#" + prefix + value.slice(1);
+    if (name === owner) return qualify(value);
+    if (name === "class" || idRefs.has(name)) return value.replace(tokens, qualify);
+    if ((name === "href" || name === "xlink:href") && value.startsWith("#")) {
+      return "#" + qualify(value.slice(1));
     }
     return value;
   }
 
-  // Only exact, locally declared names participate in computed DOM lookups.
-  function lookup(kind) {
-    if (kind === "id") return [...ids].map((id) => [id, prefix + id]);
-    if (kind === "class") return [...classes].map((cls) => [cls, prefix + cls]);
-    return [
-      ...[...ids].map((id) => ["#" + id, "#" + prefix + id]),
-      ...[...classes].map((cls) => ["." + cls, "." + prefix + cls]),
-    ];
-  }
-
-  return { declare, attribute, lookup };
+  return { instance, qualify, attribute };
 }
 
-// Resolve edits after collecting declarations in all tabs, including forward references.
-// Keep the original text between tokens, including comments and whitespace.
+// Apply insertions before replacements at the same offset. Keep the text between edits intact.
 export function editsFor(source) {
   const edits = [];
   return {
@@ -66,7 +52,7 @@ export function editsFor(source) {
     render() {
       let result = "";
       let cursor = 0;
-      for (const { from, to, render } of edits.sort((a, b) => a.from - b.from)) {
+      for (const { from, to, render } of edits.sort((a, b) => a.from - b.from || a.to - b.to)) {
         const original = source.slice(from, to);
         result += source.slice(cursor, from) + render(original);
         cursor = to;
