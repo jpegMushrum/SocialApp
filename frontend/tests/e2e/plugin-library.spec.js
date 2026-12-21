@@ -136,6 +136,93 @@ async function library(page) {
   await expect(page.locator(".plugin-library")).toBeVisible();
 }
 
+test("two copies of a saved plugin have independent IDs, styles and click handlers", async ({
+  app,
+  request,
+}) => {
+  const account = await app.createAccount("copies");
+  const owner = await api(request, account);
+  const source = {
+    kind: "Inline",
+    html: '<button id="counter" class="action" data-target="counter"><b class="value">0</b></button>',
+    css: ".action { color: {{color}}; } #counter.active .value { font-size: 23px; }",
+    js: `const button = document.getElementById("counter");
+const number = document.querySelector("#counter .value");
+let count = 0;
+button.addEventListener("click", () => {
+  const name = button.dataset.target;
+  if (document.getElementById(name) !== button || document.querySelector("#" + name) !== button) return;
+  button.classList.toggle("active");
+  number.textContent = ++count;
+});`,
+  };
+  const id = await owner("POST", "", { name: "Клики", source, release: true });
+  const page = await app.newPage(account);
+  await library(page);
+  for (const color of ["#ff0000", "#0000ff"]) {
+    await card(page, "Клики").click();
+    await page.locator('.uniform input[type="color"]').fill(color);
+    await button(page, "Применить").click();
+    if (color === "#ff0000") await button(page, "Плагины").click();
+  }
+
+  async function checkCopies(frame) {
+    const buttons = frame.locator("button");
+    await expect(buttons).toHaveCount(2);
+    const first = buttons.first();
+    const second = buttons.last();
+    await expect(first).toHaveCSS("color", "rgb(255, 0, 0)");
+    await expect(second).toHaveCSS("color", "rgb(0, 0, 255)");
+    expect(await first.getAttribute("id")).not.toBe(await second.getAttribute("id"));
+    await second.click();
+    await expect(buttons).toHaveText(["0", "1"]);
+    await expect(second.locator("b")).toHaveCSS("font-size", "23px");
+    await expect(first.locator("b")).not.toHaveCSS("font-size", "23px");
+    await first.click();
+    await first.click();
+    await expect(buttons).toHaveText(["2", "1"]);
+  }
+
+  await button(page, "Предпросмотр").click();
+  await checkCopies(page.frameLocator('iframe[title="Предпросмотр"]'));
+  await button(page, "Отправить").click();
+  await checkCopies(page.frameLocator(".message iframe"));
+  const plugin = await owner("GET", "/" + id);
+  expect(await owner("GET", "/" + id + "/versions/" + plugin.version_id)).toMatchObject(source);
+});
+
+test("inline handlers call the functions belonging to their own copy", async ({ app, request }) => {
+  const account = await app.createAccount("handlers");
+  const owner = await api(request, account);
+  const source = {
+    kind: "Inline",
+    html: '<button onclick="increment(this)">+</button><b id="out">0</b><button id="reset" onclick="reset()">Reset</button>',
+    css: "",
+    js: `let count = 0;
+const output = document.getElementById('out');
+function increment(el) { output.textContent = ++count; el.textContent = "Clicked"; }
+function reset() { count = 0; output.textContent = count; }`,
+  };
+  await owner("POST", "", { name: "Кнопки", source, release: true });
+  const page = await app.newPage(account);
+  await library(page);
+  await card(page, "Кнопки").click();
+  await button(page, "Применить").click();
+  await button(page, "Плагины").click();
+  await card(page, "Кнопки").click();
+  await button(page, "Применить").click();
+  await button(page, "Отправить").click();
+  const frame = page.frameLocator(".message iframe");
+  const buttons = frame.locator("button");
+  await buttons.nth(0).click();
+  await buttons.nth(2).click();
+  await buttons.nth(2).click();
+  await expect(frame.locator("b")).toHaveText(["1", "2"]);
+  await buttons.nth(1).click();
+  await expect(frame.locator("b")).toHaveText(["0", "2"]);
+  await expect(buttons.nth(0)).toHaveText("Clicked");
+});
+
 test("one grid opens settings on click and keeps actions in an accessible context popup", async ({
   app,
   request,

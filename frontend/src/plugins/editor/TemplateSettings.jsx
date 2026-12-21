@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { applyTemplate } from "../templates.js";
+import { applyTemplate, insertionId } from "../templates.js";
 import { serializeDocument } from "../document.js";
 import DocumentFrame from "../runtime/DocumentFrame.jsx";
 import LivePreview from "./LivePreview.jsx";
@@ -62,7 +62,7 @@ export default function TemplateSettings({ template, snapshot, apply, back }) {
     () => Object.fromEntries(template.fields.map((f) => [f.name, overrides[f.name] ?? f.initial])),
     [template, overrides],
   );
-  const [id] = useState(() => "p-" + crypto.randomUUID().slice(0, 8));
+  const [id] = useState(() => insertionId(snapshot.source));
   const result = useMemo(() => {
     if (!apply && !template.html.trim() && !template.js.trim()) return {};
     try {

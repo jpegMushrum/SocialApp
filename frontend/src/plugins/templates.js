@@ -1,4 +1,5 @@
 import { escapeText } from "./document.js";
+import { scopeInsertion } from "./scope/insertion.js";
 
 const fields = [
   { type: "String", name: "text", label: "Текст", initial: "", htmlOnly: true },
@@ -122,13 +123,24 @@ function validate(field, value) {
   }
 }
 
-export function applyTemplate(source, range, template, values, id) {
+export function insertionId(source) {
+  let id;
+  do {
+    id = "p-" + crypto.randomUUID().slice(0, 8);
+  } while (source.html.includes(id) || source.css.includes(id) || source.js.includes(id));
+  return id;
+}
+
+export function applyTemplate(source, range, template, values, id = insertionId(source)) {
   const { from, to } = range;
   const selected = source.html.slice(from, to);
   if (template.kind === "Modifier" && !selected.trim()) throw new Error("Выделите фрагмент на вкладке HTML");
   const missing = template.fields.find((field) => !validate(field, values[field.name]));
   if (missing) throw new Error("Проверьте поле «" + missing.label + "»");
-  const insert = expand(template, values, id, selected);
+  // A modifier owns its wrapper, never the existing nodes inside the selection.
+  const slot = selected ? crypto.randomUUID() : "";
+  const insert = scopeInsertion(expand(template, values, id, slot), id);
+  if (slot) insert.html = insert.html.replaceAll(slot, () => selected);
   const end = template.kind === "Modifier" ? to : from;
   const append = (current, added) => (added ? [current, added].filter(Boolean).join("\n\n") : current);
   return {
