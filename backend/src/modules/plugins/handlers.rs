@@ -15,6 +15,27 @@ pub async fn list(State(state): State<AppState>, user: AuthUser) -> AppResult<Js
     Ok(Json(repo::list(&state.db, user.user_id).await?))
 }
 
+pub async fn default_source(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Option<Source>>> {
+    Ok(Json(repo::default_source(&state.db, user.user_id).await?))
+}
+
+pub async fn set_default(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<Selection>,
+) -> AppResult<StatusCode> {
+    repo::set_default(&state.db, user.user_id, Some(req.version_id)).await?;
+    Ok(notify(&state, user.user_id).await)
+}
+
+pub async fn reset_default(State(state): State<AppState>, user: AuthUser) -> AppResult<StatusCode> {
+    repo::set_default(&state.db, user.user_id, None).await?;
+    Ok(notify(&state, user.user_id).await)
+}
+
 pub async fn detail(
     State(state): State<AppState>,
     user: AuthUser,

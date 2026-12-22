@@ -6,7 +6,6 @@ import {
   messages,
   openChat,
   reloadSignedIn,
-  sendText,
   showChats,
   test,
 } from "./fixtures.js";
@@ -45,14 +44,16 @@ test("saved chat is pinned, private, unique and shared between the owner's devic
   await expect(page.locator(".chat-name").first()).toHaveText(saved);
   const id = await chatItem(page, saved).getAttribute("data-chat-id");
   await expect(chatItem(second, saved)).toHaveAttribute("data-chat-id", id);
-  await sendText(page, "Private note");
-  await expect(messages(second)).toContainText("Private note");
+  await composer(page).fill("Private note");
+  await composer(page).press("Enter");
+  await expect(output(page).locator("body")).toHaveText("Private note");
+  await expect(output(second).locator("body")).toHaveText("Private note");
   await openChat(page, peer.username);
   await expect(messages(page)).toHaveCount(0);
   await expect(button(page, "Плагины")).toHaveCount(0);
   await createDirectChat(page, { ...owner, displayName: saved });
   await expect(chatItem(page, saved)).toHaveCount(1);
-  await expect(messages(page)).toContainText("Private note");
+  await expect(output(page).locator("body")).toHaveText("Private note");
   await expect(chatItem(page, saved).locator(".unread-badge")).toBeHidden();
   const token = await other.evaluate(() => localStorage.getItem("access_token"));
   const res = await other.request.get("/api/messenger/chats/" + id + "/messages", {
@@ -221,8 +222,11 @@ test("source tabs, sandbox boundaries and literal text in a narrow viewport", as
   await expect(page.locator("#chat-list")).toBeVisible();
   await expect(page.locator("#chat-main")).toBeHidden();
   await openChat(page, saved);
-  await sendText(page, "<script>throw 1</script>");
-  await expect(page.locator("iframe")).toHaveCount(0);
+  const literal = "<script>throw 1</script>";
+  await composer(page).fill(literal);
+  await button(page, "Send").click();
+  await expect(output(page).locator("body")).toHaveText(literal);
+  await expect(output(page).locator("body")).toContainText(literal, { useInnerText: true });
   await button(page, "Редактор кода").click();
   await button(page, "Плагины").click();
   await expect(page.locator(".plugin-library")).toBeInViewport({ ratio: 0.99 });
@@ -256,8 +260,8 @@ test("source tabs, sandbox boundaries and literal text in a narrow viewport", as
   await expect(preview(page).locator("strong")).toHaveCSS("color", "rgb(0, 255, 0)");
   await expect(button(page, "Отправить")).toBeInViewport({ ratio: 1 });
   await button(page, "Отправить").click();
-  await expect(output(page).locator("strong")).toHaveText("Demo isolated private offline");
-  await expect(page.locator("#chat-messages iframe")).toHaveAttribute("sandbox", "allow-scripts");
+  await expect(output(page).last().locator("strong")).toHaveText("Demo isolated private offline");
+  await expect(page.locator("#chat-messages iframe").last()).toHaveAttribute("sandbox", "allow-scripts");
 });
 
 test("send checks all three tabs without running the draft or opening preview", async ({ app }) => {

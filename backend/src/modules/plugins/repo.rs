@@ -15,7 +15,9 @@ const SUMMARY: &str = "
     COALESCE(CASE WHEN p.author_id = $1 THEN p.draft->>'cover' END, p.cover) AS cover,
     p.deleted_at IS NOT NULL AS deleted,
     p.author_id = $1 AND p.draft IS NOT NULL AS has_draft,
-    l.version_id, v.version, v.kind, COALESCE(l.is_favorite, false) AS is_favorite, l.last_used_at";
+    l.version_id, v.version, v.kind, COALESCE(l.is_favorite, false) AS is_favorite, l.last_used_at,
+    COALESCE(supports_quick_input(v), false) AS supports_quick_input,
+    COALESCE(l.is_default, false) AS is_default";
 
 const JOINS: &str = "
     FROM plugins p JOIN users u ON u.id = p.author_id
@@ -204,12 +206,56 @@ pub async fn delete(db: &PgPool, user: Uuid, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
+pub async fn default_source(db: &PgPool, user: Uuid) -> AppResult<Option<Source>> {
+    Ok(sqlx::query_as(
+        "SELECT v.kind, v.html, v.css, v.js, v.uniforms, v.resources
+         FROM plugin_library l JOIN plugin_versions v ON v.id = l.version_id
+         WHERE l.user_id = $1 AND l.is_default",
+    )
+    .bind(user)
+    .fetch_optional(db)
+    .await?)
+}
+
+pub async fn set_default(db: &PgPool, user: Uuid, version: Option<Uuid>) -> AppResult<()> {
+    let mut tx = db.begin().await?;
+    // Serialize competing choices even when neither device has a default yet.
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE plugin_library SET is_default = false WHERE user_id = $1 AND is_default")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    if let Some(version) = version {
+        let updated = sqlx::query(
+            "UPDATE plugin_library l SET is_default = true FROM plugin_versions v
+             WHERE l.user_id = $1 AND l.version_id = $2 AND v.id = l.version_id
+               AND supports_quick_input(v)",
+        )
+        .bind(user)
+        .bind(version)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Err(AppError::Validation(
+                "Выберите версию из библиотеки с одним текстовым полем".into(),
+            ));
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 pub async fn select(db: &PgPool, user: Uuid, id: Uuid, version: Uuid) -> AppResult<()> {
     let result = sqlx::query(
         "INSERT INTO plugin_library (user_id, plugin_id, version_id)
         SELECT $1, p.id, v.id FROM plugins p JOIN plugin_versions v ON p.id = v.plugin_id
         WHERE p.id = $2 AND v.id = $3 AND p.deleted_at IS NULL FOR SHARE OF p
-        ON CONFLICT (user_id, plugin_id) DO UPDATE SET version_id = EXCLUDED.version_id",
+        ON CONFLICT (user_id, plugin_id) DO UPDATE SET version_id = EXCLUDED.version_id,
+            is_default = plugin_library.is_default AND
+                (SELECT supports_quick_input(v) FROM plugin_versions v WHERE v.id = $3)",
     )
     .bind(user)
     .bind(id)

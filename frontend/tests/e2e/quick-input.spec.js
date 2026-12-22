@@ -1,0 +1,164 @@
+import {
+  composer,
+  createDirectChat,
+  expect,
+  messages,
+  openChat,
+  pluginApi,
+  reloadSignedIn,
+  sendText,
+  showChats,
+  test,
+} from "./fixtures.js";
+
+const field = { name: "caption", type: "String", label: "Подпись", initial: "Начальное значение" };
+const source = {
+  kind: "Block",
+  uniforms: [field],
+  html: '<b id="note">{{caption}}</b>',
+  css: "#note { color: lime; }",
+  js: 'plugin.getElementById("note").title = {{caption}};',
+  resources: [],
+};
+
+async function release(api, name, changes = {}) {
+  const id = await api("POST", "", { name, source: { ...source, ...changes }, release: true });
+  return api("GET", "/" + id);
+}
+
+const choose = (api, version_id, status) => api("PUT", "/default", { version_id }, status);
+
+test("quick input follows only compatible versions pinned by this user", async ({ app, request }) => {
+  const author = await pluginApi(request, await app.createAccount("maker"));
+  const user = await pluginApi(request, await app.createAccount("reader"));
+  const first = await release(author, "Заметка");
+  const path = "/" + first.id;
+  const pin = (version_id) => user("PUT", path + "/library", { version_id });
+  expect(await user("GET", "/default")).toBeNull();
+  await choose(user, first.version_id, 422);
+  await pin(first.version_id);
+  await choose(user, first.version_id);
+  expect(await author("GET", "/default")).toBeNull();
+  expect(await user("GET", "/default")).toEqual(source);
+
+  for (const changes of [
+    { kind: "Modifier", html: "{{selection}} {{caption}}" },
+    { uniforms: [field, { ...field, name: "other" }] },
+    { uniforms: [{ ...field, type: "Boolean", initial: true }] },
+    { html: "No input", js: "" },
+    { html: "{{text}} {{color}}", js: "", uniforms: [] },
+  ]) {
+    const invalid = await release(user, "Не подходит", changes);
+    expect(invalid.supports_quick_input).toBe(false);
+    await choose(user, invalid.version_id, 422);
+  }
+  expect(await user("GET", "/default")).toEqual(source);
+
+  const update = async (version) => {
+    const { revision } = await author("GET", path);
+    await author("PUT", path, { name: first.name, revision, source: version, release: true });
+    return (await author("GET", path)).versions[0].id;
+  };
+  const second = { ...source, kind: "Inline", html: '<span id="note"></span>' };
+  const v2 = await update(second);
+  await choose(user, v2, 422);
+  expect(await user("GET", "/default")).toEqual(source);
+  await pin(v2);
+  expect(await user("GET", "/default")).toEqual(second);
+  await pin(await update({ ...source, uniforms: [field, { ...field, name: "extra" }] }));
+  expect(await user("GET", "/default")).toBeNull();
+  await pin(first.version_id);
+  expect(await user("GET", "/default")).toBeNull();
+  await choose(user, first.version_id);
+  await user("DELETE", path + "/library");
+  expect(await user("GET", "/default")).toBeNull();
+});
+
+async function settings(page) {
+  await page.locator('header [data-page="profile"]').click();
+  await page.getByText("Настройки", { exact: true }).click();
+  return page.getByRole("combobox", { name: "Плагин по умолчанию" });
+}
+
+async function saved(page) {
+  await showChats(page);
+  await openChat(page, "Избранное");
+}
+
+test("profile selects a single string template for Enter, editing and reset", async ({ app, request }) => {
+  const account = await app.createAccount("style");
+  const api = await pluginApi(request, account);
+  const note = await release(api, "Заметка");
+  await release(api, "Выделение", { kind: "Modifier", html: "{{selection}} {{caption}}" });
+  const page = await app.newPage(account, { viewport: { width: 390, height: 844 } });
+  const select = await settings(page);
+  await expect(select.locator("option")).toHaveText(["Стандартный текст", /Заметка v1/]);
+  await expect(select).toHaveValue("");
+  await select.selectOption(note.version_id);
+  await expect(select).toHaveValue(note.version_id);
+  await reloadSignedIn(page);
+  await expect(await settings(page)).toHaveValue(note.version_id);
+
+  await saved(page);
+  const text = 'Привет <b> & "мир" 🌱';
+  await composer(page).fill(text);
+  await composer(page).press("Enter");
+  const output = messages(page).first().frameLocator("iframe").locator("b");
+  await expect(output).toHaveText(text);
+  await expect(output).toHaveAttribute("title", text);
+  await expect(output).toHaveCSS("color", "rgb(0, 255, 0)");
+  await expect(composer(page)).toBeEmpty();
+
+  await composer(page).fill("Черновик");
+  await page.getByRole("button", { name: "Редактор кода" }).click();
+  const code = page.locator(".cm-content");
+  await expect(code).toContainText("Черновик</b>");
+  await page.getByRole("tab", { name: "CSS" }).click();
+  await expect(code).toContainText("color: lime");
+  await page.getByRole("tab", { name: "JavaScript" }).click();
+  await expect(code).toContainText('title = "Черновик"');
+  await page.getByRole("button", { name: "Вернуться к тексту" }).click();
+  await expect(composer(page)).toHaveText("Черновик");
+
+  await page.getByRole("button", { name: "К списку чатов" }).click();
+  await createDirectChat(page, await app.createAccount("peer"));
+  await sendText(page, "Обычная переписка");
+  await expect(messages(page).locator("iframe")).toHaveCount(0);
+
+  await (await settings(page)).selectOption("");
+  await expect.poll(() => api("GET", "/default")).toBeNull();
+  await saved(page);
+  await composer(page).fill("Без стиля");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const plain = messages(page).last().frameLocator("iframe");
+  await expect(plain.locator("body")).toHaveText("Без стиля");
+  await expect(plain.locator("b")).toHaveCount(0);
+  await expect(output).toHaveText(text);
+});
+
+test("changes reach an open chat and invalid code never clears or publishes the draft", async ({
+  app,
+  request,
+}) => {
+  const account = await app.createAccount("validate");
+  const api = await pluginApi(request, account);
+  const broken = await release(api, "Ошибка", { js: "const x = ;" });
+  const page = await app.newPage(account);
+  await saved(page);
+  await composer(page).fill("Не терять");
+  const refresh = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/plugins/default") &&
+      response.request().method() === "GET" &&
+      response.status() === 200,
+  );
+  await choose(api, broken.version_id);
+  await refresh;
+  await composer(page).press("Enter");
+  await expect(page.locator(".toast")).toContainText("JavaScript");
+  await expect(composer(page)).toHaveText("Не терять");
+  await expect(messages(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Редактор кода" }).click();
+  await expect(page.getByRole("button", { name: "Отправить" })).toBeDisabled();
+  await expect(page.locator(".document-composer [role=alert]")).toContainText("JavaScript");
+});

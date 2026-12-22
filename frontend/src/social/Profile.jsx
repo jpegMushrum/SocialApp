@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { users, media } from "../api.js";
+import { users, media, plugins } from "../api.js";
+import { useLibraryResource } from "../plugins/editor/library.js";
 import Avatar from "../shared/Avatar.jsx";
 import { Text } from "../shared/Emoji.jsx";
 import { useResource, useSession, useTask } from "../shared/hooks.js";
@@ -82,7 +83,65 @@ export function Profile({ username }) {
           </button>
         ))}
       </div>
+      {mine && <ProfileSettings />}
       {showKeys && <RecoveryModal close={() => setShowKeys(false)} />}
+    </div>
+  );
+}
+
+function ProfileSettings() {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="profile-settings" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Настройки</summary>
+      {open && <QuickInputSetting />}
+    </details>
+  );
+}
+
+function QuickInputSetting() {
+  const { data, loading, error, reload } = useLibraryResource(plugins.list);
+  const save = useTask();
+  const choices = data?.filter((item) => item.supports_quick_input) ?? [];
+  const selected = choices.find((item) => item.is_default);
+
+  function change(event) {
+    const version = event.target.value;
+    save.run(async () => {
+      await plugins.setDefault(version);
+      reload();
+    });
+  }
+
+  return (
+    <div className="form-group">
+      <label htmlFor="quick-plugin">Плагин по умолчанию</label>
+      <select
+        id="quick-plugin"
+        value={selected?.version_id ?? ""}
+        onChange={change}
+        disabled={loading || save.busy || !data}
+      >
+        {data && <option value="">Стандартный текст</option>}
+        {choices.map((item) => (
+          <option key={item.id} value={item.version_id}>
+            {item.name} v{item.version} (@{item.username})
+          </option>
+        ))}
+      </select>
+      {error && (
+        <div className="error-msg" role="alert">
+          {error.message}{" "}
+          <button className="view-control" onClick={reload}>
+            Повторить
+          </button>
+        </div>
+      )}
+      {save.error && (
+        <div className="error-msg" role="alert">
+          {save.error}
+        </div>
+      )}
     </div>
   );
 }

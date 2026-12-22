@@ -1,12 +1,33 @@
 import { useRef, useState } from "react";
+import { plugins } from "../../api.js";
 import EditorBoundary from "../../plugins/editor/EditorBoundary.jsx";
-import { emptySource, escapeText } from "../../plugins/document.js";
+import { useLibraryResource } from "../../plugins/editor/library.js";
+import { escapeText } from "../../plugins/document.js";
 import { useSession } from "../../shared/hooks.js";
 import { convertEmoji, plainText, selectionIn, serializeDraft, undoShortcode } from "./editor.js";
 import FormatMenu from "./FormatMenu.jsx";
 import EmojiPicker from "./EmojiPicker.jsx";
 
-export default function Composer({ client, chat, disabled, draft, setDraft }) {
+export default function Composer(props) {
+  return props.chat.is_saved ? <SavedComposer {...props} /> : <MessageForm {...props} />;
+}
+
+function SavedComposer(props) {
+  const { data, loading, error } = useLibraryResource(plugins.defaultSource);
+
+  async function prepare(text, range) {
+    // Never use a stale version while another device's change is being fetched.
+    const [input, plugin] = await Promise.all([
+      import("../../plugins/editor/quickInput.js"),
+      text && (loading || error) ? plugins.defaultSource() : data,
+    ]);
+    return input.prepareQuickInput(plugin, text, range);
+  }
+
+  return <MessageForm {...props} prepare={prepare} formatText={data === null} />;
+}
+
+function MessageForm({ client, chat, disabled, draft, setDraft, prepare, formatText = true }) {
   const { toast } = useSession();
   const [sending, setSending] = useState(false);
   const editor = useRef(null);
@@ -14,11 +35,9 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
   const conversion = useRef(null);
   const lastTyped = useRef(0);
 
-  function openSource(library) {
-    const root = editor.current;
-    const html = escapeText(plainText(root));
+  function textRange(root, text) {
     const selected = selectionIn(root) ?? caret.current;
-    let from = html.length;
+    let from = escapeText(text).length;
     let to = from;
     if (selected && root.contains(selected.commonAncestorContainer)) {
       const before = selected.cloneRange();
@@ -27,7 +46,7 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
       from = escapeText(plainText(before.cloneContents())).length;
       to = from + escapeText(plainText(selected.cloneContents())).length;
     }
-    setDraft({ source: { ...emptySource, html }, range: { from, to }, library, fromText: true });
+    return { from, to };
   }
 
   function clearText() {
@@ -60,17 +79,35 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
     }
   }
 
+  async function openSource(library) {
+    if (disabled || sending) return;
+    const field = editor.current;
+    const text = plainText(field);
+    setSending(true);
+    try {
+      const prepared = await prepare(text, textRange(field, text));
+      if (field.isConnected) setDraft({ ...prepared, library, fromText: true });
+    } catch (error) {
+      toast(error.message || "Не удалось подготовить черновик");
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (disabled || sending) return;
     const field = editor.current;
-    const text = serializeDraft(field);
-    if (!text) return;
+    // Keep explicitly formatted spans readable until the text effects become plugins.
+    const interactive = prepare && !(formatText && field.querySelector("[data-style]"));
+    const text = interactive ? plainText(field) : serializeDraft(field);
+    if (!text?.trim()) return;
     setSending(true);
     try {
-      await client.publish(chat, text, "text");
+      const content = interactive ? await prepare(text) : text;
       if (!field.isConnected) return;
-      clearText();
+      await client.publish(chat, content, interactive ? "interactive" : "text");
+      if (field.isConnected) clearText();
     } catch (error) {
       toast(error.message || "Failed to send message");
     } finally {
@@ -136,7 +173,7 @@ export default function Composer({ client, chat, disabled, draft, setDraft }) {
           Send
         </button>
       </form>
-      {!draft && <FormatMenu editor={editor} />}
+      {!draft && formatText && <FormatMenu editor={editor} />}
     </>
   );
 }

@@ -20,6 +20,8 @@ pub struct Plugin {
     pub version_id: Option<Uuid>,
     pub version: Option<i32>,
     pub kind: Option<String>,
+    pub supports_quick_input: bool,
+    pub is_default: bool,
     pub is_favorite: bool,
     pub last_used_at: Option<DateTime<Utc>>,
 }

@@ -1,18 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { test, expect, showChats, openChat, reloadSignedIn } from "./fixtures.js";
-
-async function api(request, account) {
-  const response = await request.post("/api/auth/login", {
-    data: { login: account.username, password: account.password },
-  });
-  expect(response.status()).toBe(200);
-  const headers = { Authorization: "Bearer " + (await response.json()).access_token };
-  return async (method, path = "", data, status = method === "GET" || method === "POST" ? 200 : 204) => {
-    const res = await request.fetch("/api/plugins" + path, { method, headers, data });
-    expect(res.status(), method + " " + path + " " + (res.ok() ? "" : await res.text())).toBe(status);
-    if (status === 200) return res.json();
-  };
-}
+import { test, expect, showChats, openChat, reloadSignedIn, pluginApi as api } from "./fixtures.js";
 
 const sample = {
   name: "Радуга",

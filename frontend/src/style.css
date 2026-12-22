@@ -220,7 +220,7 @@ img.emoji {
   object-fit: contain;
 }
 
-input, textarea {
+input, textarea, .profile-settings select {
   width: 100%;
   padding: 10px 14px;
   background: var(--surface);
@@ -232,7 +232,7 @@ input, textarea {
   transition: border-color 0.2s;
 }
 
-input:focus, textarea:focus {
+input:focus, textarea:focus, .profile-settings select:focus {
   border-color: var(--accent);
 }
 
@@ -890,9 +890,21 @@ input:focus, textarea:focus {
 /* ─── Profile card ─── */
 .profile-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
 }
+
+.profile-settings {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 14px;
+  font-size: 15px;
+}
+
+.profile-settings summary, .profile-settings select { cursor: pointer; }
+.profile-settings .form-group { margin: 14px 0 0; }
+.profile-settings select { background: var(--bg); }
 
 .follow-count {
   cursor: pointer;

@@ -9,13 +9,15 @@ export function describeTemplate(template) {
   return { ...template, fields };
 }
 
+export const standardText = {
+  name: "Стандартный текст",
+  kind: "Inline",
+  icon: "Aa",
+  html: "{{text}}",
+};
+
 export const templates = [
-  {
-    name: "Обычное сообщение",
-    kind: "Inline",
-    icon: "Aa",
-    html: "{{text}}",
-  },
+  standardText,
   {
     name: "Волна",
     kind: "Modifier",

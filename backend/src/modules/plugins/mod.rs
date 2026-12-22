@@ -15,6 +15,12 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(handlers::list).post(handlers::create))
         .route(
+            "/default",
+            get(handlers::default_source)
+                .put(handlers::set_default)
+                .delete(handlers::reset_default),
+        )
+        .route(
             "/{id}",
             get(handlers::detail)
                 .put(handlers::save)

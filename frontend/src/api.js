@@ -132,6 +132,10 @@ export const posts = {
 
 export const plugins = {
   list: () => request("GET", "/plugins"),
+  defaultSource: () => request("GET", "/plugins/default"),
+  setDefault: (version_id) => version_id
+    ? request("PUT", "/plugins/default", { version_id })
+    : request("DELETE", "/plugins/default"),
   get: (id) => request("GET", `/plugins/${id}`),
   source: (id, version) => request("GET", `/plugins/${id}/versions/${version}`),
   save: (id, data) => id ? request("PUT", `/plugins/${id}`, data) : request("POST", "/plugins", data),
