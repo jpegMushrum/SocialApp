@@ -120,9 +120,13 @@ function QuickInputSetting() {
         id="quick-plugin"
         value={selected?.version_id ?? ""}
         onChange={change}
-        disabled={loading || save.busy || !data}
+        disabled={loading || save.busy || !choices.length}
       >
-        {data && <option value="">Стандартный текст</option>}
+        {data && !selected && (
+          <option value="" disabled>
+            Без плагина
+          </option>
+        )}
         {choices.map((item) => (
           <option key={item.id} value={item.version_id}>
             {item.name} v{item.version} (@{item.username})

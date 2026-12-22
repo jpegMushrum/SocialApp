@@ -1,12 +1,11 @@
 import { useEffect, useRef } from "react";
 
 function initials(name) {
-  return name
-    .trim()
-    .split(/\s+/, 2)
-    .map((word) => Array.from(word)[0])
-    .join("")
-    .toUpperCase();
+  const words = name.match(/[\p{L}\p{N}]+/gu);
+  if (!words) return Array.from(name.trim())[0];
+  const first = Array.from(words[0])[0];
+  const last = words.length > 1 ? Array.from(words.at(-1))[0] : "";
+  return (first + last).toUpperCase();
 }
 
 export default function PluginCard({ item, open, showMenu }) {

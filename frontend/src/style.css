@@ -1105,13 +1105,6 @@ input:focus, textarea:focus, .profile-settings select:focus {
 .chat-input-field [data-style="underline"] { text-decoration: underline; }
 .chat-input-field [data-style="strike"] { text-decoration: line-through; }
 .chat-input-field [data-style="mono"] { font: .9em monospace; }
-.chat-input-field [data-style="wave"] { color: var(--accent); border-bottom: 2px dotted var(--accent); }
-.chat-input-field [data-style="type"] { border-bottom: 1px dashed var(--text-muted); }
-.chat-input-field [data-style="rainbow"] {
-  background-image: linear-gradient(90deg, #ff4444, #ff9900, #44cc44, #22aaff, #8844ff, #ff44bb);
-  background-clip: text;
-  color: transparent;
-}
 
 .chat-input-field:focus {
   border-color: var(--accent);
@@ -1229,7 +1222,7 @@ input:focus, textarea:focus, .profile-settings select:focus {
   border-radius: 4px;
 }
 
-/* ─── Rainbow ─── */
+/* Legacy span messages only. New effects live in plugin versions. */
 @keyframes rainbowColor {
   0%   { color: #ff4444 }
   16%  { color: #ff9900 }

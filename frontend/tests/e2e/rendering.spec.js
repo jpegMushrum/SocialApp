@@ -10,7 +10,7 @@ async function openPair(app, history, viewerOptions) {
   const [sender, viewer] = await Promise.all([app.newPage(alice), app.newPage(bob, viewerOptions)]);
   await createDirectChat(sender, bob);
   if (history) {
-    // Older clients sent attachments. Replay their history with real uploaded files.
+    // Replay messages produced by older clients.
     const chatId = await sender.locator(".chat-item-active").getAttribute("data-chat-id");
     const contents = await history(sender);
     const entries = contents.map((content, index) => ({
@@ -19,7 +19,7 @@ async function openPair(app, history, viewerOptions) {
       sender_id: alice.id,
       sender_username: alice.username,
       created_at: new Date(Date.now() - contents.length + index).toISOString(),
-      message_type: content._type === "file" ? "file" : "media",
+      message_type: Array.isArray(content) ? "text" : content._type === "file" ? "file" : "media",
       encrypted_content: JSON.stringify(content),
     }));
     await viewer.route(`**/api/messenger/chats/${chatId}/messages*`, (route) =>
@@ -126,14 +126,14 @@ test("the formatting toolbar can clear styles and preserves styled text after re
   await expect(styled).toHaveCSS("color", swatchColor);
 });
 
-test("wave, rainbow and typewriter animate the actual glyphs and preserve text", async ({ app }) => {
-  const { sender, viewer, alice } = await openPair(app);
+test("legacy messages keep their original animated glyphs after the effects move to plugins", async ({ app }) => {
   const text = "Animated letters";
+  const { sender, viewer, alice } = await openPair(app, async () => [
+    [{ t: text, s: ["wave", "rainbow", "type"] }],
+  ]);
   await composer(sender).fill(text);
-  await applyFormat(sender, "Wave");
-  await applyFormat(sender, "Rainbow");
-  await applyFormat(sender, "Typewriter");
-  await clickSend(sender);
+  await selectDraft(sender);
+  await expect(sender.locator('#fmt-menu [data-fmt="wave"], #fmt-menu [data-fmt="rainbow"], #fmt-menu [data-fmt="type"]')).toHaveCount(0);
 
   const span = messages(viewer).locator(".text-wave-rainbow-type");
   const characters = span.locator(":scope > span");

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { test, expect, showChats, openChat, reloadSignedIn, pluginApi as api } from "./fixtures.js";
 
 const sample = {
-  name: "Радуга",
+  name: "Своя радуга",
   description: "Версии",
   cover: "/cover.png",
   source: {
@@ -75,7 +75,7 @@ test("library enforces ownership, draft isolation, immutable snapshots and indep
   expect(await reader("GET", versionPath)).toEqual(sample.source);
   const v2 = detail.versions[0].id;
   await reader("PUT", path + "/library", { version_id: v2 });
-  const items = await reader("GET");
+  const items = (await reader("GET")).filter((item) => item.id === first.id);
   expect(items).toMatchObject([
     { version: 2, kind: "Inline", is_favorite: true, last_used_at: expect.any(String) },
   ]);
@@ -91,7 +91,7 @@ test("library enforces ownership, draft isolation, immutable snapshots and indep
   await reader("GET", path + "/versions/" + v2, undefined, 404);
   expect(await reader("GET", versionPath)).toEqual(sample.source);
   await reader("DELETE", path + "/library");
-  expect(await reader("GET")).toEqual([]);
+  expect((await reader("GET")).some((item) => item.id === first.id)).toBe(false);
   await reader("GET", versionPath, undefined, 404);
 });
 
@@ -100,7 +100,7 @@ test("retries import one version, invalid releases cannot change it", async ({ a
   const data = { ...sample, import_id: randomUUID() };
   const id = await owner("POST", "", data);
   expect(await owner("POST", "", data)).toBe(id);
-  expect(await owner("GET")).toHaveLength(1);
+  expect((await owner("GET")).filter((item) => item.name === sample.name)).toMatchObject([{ id }]);
   for (const html of ["", "{{selection}}", "я".repeat(32769)]) {
     await owner("PUT", "/" + id, { ...sample, revision: 1, source: { ...sample.source, html } }, 422);
   }
@@ -350,15 +350,15 @@ test("one grid opens settings on click and keeps actions in an accessible contex
   await library(page);
   const grid = page.locator(".plugin-grid");
   await expect(grid).toHaveCount(1);
-  await expect(grid.locator(".plugin-card")).toHaveCount(6);
-  await expect(grid.locator("button")).toHaveCount(6);
+  await expect(grid.locator(".plugin-card")).toHaveCount(2);
+  await expect(grid.locator("button")).toHaveCount(2);
   await expect(grid.locator(".plugin-card").first()).toHaveAccessibleName("Создать стикер");
   await expect(page.getByText(/Поставьте курсор/)).toHaveCount(0);
-  const saved = card(page, "Радуга");
+  const saved = card(page, sample.name);
   await expect(saved.locator("small")).toHaveText("Inline");
-  await expect(card(page, "Волна").locator("small")).toHaveText("Modifier");
+  await expect(card(page, "Волна")).toHaveCount(0);
   await expect(button(page, "В избранное")).toHaveCount(0);
-  await openActions(page, "Радуга");
+  await openActions(page, sample.name);
   await expect(button(page, "Latest (v1)")).toBeVisible();
   await expect(button(page, "Удалить плагин")).toBeVisible();
   await expect(button(page, "Выложить")).toHaveCount(0);
@@ -372,15 +372,18 @@ test("one grid opens settings on click and keeps actions in an accessible contex
   await button(page, "В избранное").click();
   await expect(popup(page)).toHaveCount(0);
   await button(page, "Избранные").click();
-  await openActions(page, "Радуга");
+  await openActions(page, sample.name);
   await button(page, "Убрать из избранного").click();
   await expect(saved).toHaveCount(0);
-  await button(page, "Мои").click();
+  await button(page, "Добавленные").click();
+  await expect(card(page, "Волна").locator("small")).toHaveText("Modifier");
   await openActions(page, "Открытка");
+  await expect(button(popup(page), "Stable (v1)")).toBeVisible();
   await expect(button(popup(page), "Настроить вставку")).toBeVisible();
   await expect(button(page, "Удалить плагин")).toHaveCount(0);
   await page.locator(".plugin-heading h3").click();
   await expect(popup(page)).toHaveCount(0);
+  await button(page, "Мои").click();
   await saved.click();
   await expect(button(page, "Применить")).toBeVisible();
   await expect(popup(page)).toHaveCount(0);
@@ -396,7 +399,7 @@ test("long press opens card actions without applying the plugin in the bottom sh
   await owner("POST", "", sample);
   const page = await app.newPage(account, { viewport: { width: 390, height: 700 }, hasTouch: true });
   await library(page);
-  const target = card(page, "Радуга");
+  const target = card(page, sample.name);
   await target.scrollIntoViewIfNeeded();
   const { x, y } = await target.boundingBox();
   const press = { pointerType: "touch", isPrimary: true, clientX: x + 5, clientY: y + 5 };
@@ -497,22 +500,22 @@ test("Latest and Stable resolve to an exact version even when a new stable relea
   const page = await app.newPage(account);
   await library(page);
 
-  await openActions(page, "Радуга");
+  await openActions(page, sample.name);
   await expect(button(page, "Latest (v5)")).toBeVisible();
   await button(page, "Stable (v4)").click();
-  await expect(card(page, "Радуга")).toHaveAccessibleDescription(/v4/);
-  await button(page, "Радуга").click();
+  await expect(card(page, sample.name)).toHaveAccessibleDescription(/v4/);
+  await button(page, sample.name).click();
   await button(page, "Применить").click();
   await button(page, "Отправить").click();
   const output = page.frameLocator(".message iframe").locator("b");
   await expect(output).toHaveText("v4");
   await button(page, "Плагины").click();
-  await openActions(page, "Радуга");
+  await openActions(page, sample.name);
   await owner("PUT", path, release(6));
   await expect(button(page, "Stable (v6)")).toHaveAttribute("aria-pressed", "false");
   await button(page, "Stable (v6)").click();
-  await expect(card(page, "Радуга")).toHaveAccessibleDescription(/v6/);
-  await openActions(page, "Радуга");
+  await expect(card(page, sample.name)).toHaveAccessibleDescription(/v6/);
+  await openActions(page, sample.name);
   await button(page, "Показать все опции →").click();
   await expect(page.locator(".version-choice")).toHaveText([
     "v6 (stable)",
@@ -523,7 +526,7 @@ test("Latest and Stable resolve to an exact version even when a new stable relea
     "v1",
   ]);
   await button(page, "v4 (stable)").click();
-  await expect(card(page, "Радуга")).toHaveAccessibleDescription(/v4/);
+  await expect(card(page, sample.name)).toHaveAccessibleDescription(/v4/);
   await expect(output).toHaveText("v4");
 });
 
@@ -574,12 +577,12 @@ test("adding another author's version reviews source first and removing it keeps
   await reader.locator(".plugin-details summary").first().click();
   await expect(reader.locator(".plugin-details pre").first()).toHaveText(sample.source.html);
   await button(reader, "Добавить к себе").click();
-  await openActions(reader, "Радуга");
+  await openActions(reader, sample.name);
   await expect(button(reader, "Новая версия")).toHaveCount(0);
   await expect(button(reader, "Удалить плагин")).toHaveCount(0);
   await button(reader, "Убрать из библиотеки").click();
   await button(reader, "Подтвердить").click();
-  await expect(card(reader, "Радуга")).toHaveCount(0);
+  await expect(card(reader, sample.name)).toHaveCount(0);
   await expect(button(reader, "Добавить по ID")).toBeVisible();
-  expect(await owner("GET")).toHaveLength(1);
+  expect((await owner("GET")).filter((item) => item.name === sample.name)).toMatchObject([{ id }]);
 });

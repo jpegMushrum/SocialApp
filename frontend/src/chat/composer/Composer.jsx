@@ -21,13 +21,14 @@ function SavedComposer(props) {
       import("../../plugins/editor/quickInput.js"),
       text && (loading || error) ? plugins.defaultSource() : data,
     ]);
+    if (!plugin && !range) return null;
     return input.prepareQuickInput(plugin, text, range);
   }
 
-  return <MessageForm {...props} prepare={prepare} formatText={data === null} />;
+  return <MessageForm {...props} prepare={prepare} />;
 }
 
-function MessageForm({ client, chat, disabled, draft, setDraft, prepare, formatText = true }) {
+function MessageForm({ client, chat, disabled, draft, setDraft, prepare }) {
   const { toast } = useSession();
   const [sending, setSending] = useState(false);
   const editor = useRef(null);
@@ -98,15 +99,13 @@ function MessageForm({ client, chat, disabled, draft, setDraft, prepare, formatT
     event.preventDefault();
     if (disabled || sending) return;
     const field = editor.current;
-    // Keep explicitly formatted spans readable until the text effects become plugins.
-    const interactive = prepare && !(formatText && field.querySelector("[data-style]"));
-    const text = interactive ? plainText(field) : serializeDraft(field);
-    if (!text?.trim()) return;
+    const text = plainText(field);
+    if (!text.trim()) return;
     setSending(true);
     try {
-      const content = interactive ? await prepare(text) : text;
+      const content = await prepare?.(text);
       if (!field.isConnected) return;
-      await client.publish(chat, content, interactive ? "interactive" : "text");
+      await client.publish(chat, content ?? serializeDraft(field), content ? "interactive" : "text");
       if (field.isConnected) clearText();
     } catch (error) {
       toast(error.message || "Failed to send message");
@@ -173,7 +172,7 @@ function MessageForm({ client, chat, disabled, draft, setDraft, prepare, formatT
           Send
         </button>
       </form>
-      {!draft && formatText && <FormatMenu editor={editor} />}
+      {!draft && !prepare && <FormatMenu editor={editor} />}
     </>
   );
 }

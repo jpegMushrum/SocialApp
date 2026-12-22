@@ -47,11 +47,14 @@ function cssRenderer(source) {
   };
 }
 
-function htmlRenderer(source) {
+function htmlRenderer(source, markText) {
   const tree = htmlLanguage.parser.parse(mask(source));
   return (value, type, at) => {
     const node = tree.resolve(at, 1);
-    if (node.name === "Text") return escapeText(String(value));
+    if (node.name === "Text") {
+      const text = escapeText(String(value));
+      return markText ? markText(text) : text;
+    }
     if (node.name !== "AttributeValue" && node.name !== "UnquotedAttributeValue") {
       // A style element is parsed as a nested CSS document.
       const inner = tree.resolveInner(at, 1);
@@ -78,7 +81,7 @@ function htmlRenderer(source) {
   };
 }
 
-export function expand(template, values, id, selection) {
+export function expand(template, values, { id, selection, markText }) {
   const types = new Map(template.fields.map((field) => [field.name, field.type]));
   function render(input, renderer) {
     if (!input?.includes("{{")) return input ?? "";
@@ -90,7 +93,7 @@ export function expand(template, values, id, selection) {
     });
   }
   return {
-    html: render(template.html, htmlRenderer),
+    html: render(template.html, (html) => htmlRenderer(html, markText)),
     css: render(template.css, cssRenderer),
     js: render(template.js, jsRenderer),
   };

@@ -3,7 +3,7 @@ import { plugins } from "../../api.js";
 import { useSession, useTask } from "../../shared/hooks.js";
 import ContextPopup from "../../shared/ContextPopup.jsx";
 import PluginCard from "./PluginCard.jsx";
-import { describeTemplate, templates } from "../templates.js";
+import { describeTemplate } from "../templates.js";
 import { importTemplate, localTemplates, useLibraryResource } from "./library.js";
 import PluginDetails from "./PluginDetails.jsx";
 
@@ -91,7 +91,6 @@ export default function PersonalTemplates({ choose, select }) {
 
   function open(item, origin) {
     setMenu(null);
-    if (origin === "starter") return select(item);
     if (origin === "local") return select(describeTemplate(item));
     const snapshot = choose();
     run(async () => {
@@ -155,12 +154,7 @@ export default function PersonalTemplates({ choose, select }) {
           </button>
         )}
         {items.map((item) => card(item, "server"))}
-        {section === "mine" && (
-          <>
-            <BrowserCards storageKey={storageKey} renderCard={card} />
-            {templates.map((item) => card(item, "starter"))}
-          </>
-        )}
+        {section === "mine" && <BrowserCards storageKey={storageKey} renderCard={card} />}
       </fieldset>
       {menu && (
         <ContextPopup
@@ -184,9 +178,7 @@ export default function PersonalTemplates({ choose, select }) {
               <button type="button" className="library-link" onClick={() => open(menu.item, menu.origin)}>
                 Настроить вставку
               </button>
-              {menu.origin === "local" && (
-                <LocalActions item={menu.item} storageKey={storageKey} done={back} />
-              )}
+              <LocalActions item={menu.item} storageKey={storageKey} done={back} />
             </>
           )}
         </ContextPopup>

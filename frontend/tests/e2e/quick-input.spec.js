@@ -34,11 +34,12 @@ test("quick input follows only compatible versions pinned by this user", async (
   const first = await release(author, "Заметка");
   const path = "/" + first.id;
   const pin = (version_id) => user("PUT", path + "/library", { version_id });
-  expect(await user("GET", "/default")).toBeNull();
+  const standard = await user("GET", "/default");
+  expect(standard).toMatchObject({ kind: "Inline", html: "{{text}}" });
   await choose(user, first.version_id, 422);
   await pin(first.version_id);
   await choose(user, first.version_id);
-  expect(await author("GET", "/default")).toBeNull();
+  expect(await author("GET", "/default")).toEqual(standard);
   expect(await user("GET", "/default")).toEqual(source);
 
   for (const changes of [
@@ -66,12 +67,12 @@ test("quick input follows only compatible versions pinned by this user", async (
   await pin(v2);
   expect(await user("GET", "/default")).toEqual(second);
   await pin(await update({ ...source, uniforms: [field, { ...field, name: "extra" }] }));
-  expect(await user("GET", "/default")).toBeNull();
+  expect(await user("GET", "/default")).toEqual(standard);
   await pin(first.version_id);
-  expect(await user("GET", "/default")).toBeNull();
+  expect(await user("GET", "/default")).toEqual(standard);
   await choose(user, first.version_id);
   await user("DELETE", path + "/library");
-  expect(await user("GET", "/default")).toBeNull();
+  expect(await user("GET", "/default")).toEqual(standard);
 });
 
 async function settings(page) {
@@ -92,8 +93,11 @@ test("profile selects a single string template for Enter, editing and reset", as
   await release(api, "Выделение", { kind: "Modifier", html: "{{selection}} {{caption}}" });
   const page = await app.newPage(account, { viewport: { width: 390, height: 844 } });
   const select = await settings(page);
-  await expect(select.locator("option")).toHaveText(["Стандартный текст", /Заметка v1/]);
-  await expect(select).toHaveValue("");
+  await expect(select.locator("option:checked")).toHaveText(/Стандартный текст v1/);
+  const initial = await select.inputValue();
+  const standard = await api("GET", "/default");
+  await expect(select.locator("option")).toHaveCount(5);
+  await expect(select.locator("option").filter({ hasText: "Выделение" })).toHaveCount(0);
   await select.selectOption(note.version_id);
   await expect(select).toHaveValue(note.version_id);
   await reloadSignedIn(page);
@@ -125,8 +129,8 @@ test("profile selects a single string template for Enter, editing and reset", as
   await sendText(page, "Обычная переписка");
   await expect(messages(page).locator("iframe")).toHaveCount(0);
 
-  await (await settings(page)).selectOption("");
-  await expect.poll(() => api("GET", "/default")).toBeNull();
+  await (await settings(page)).selectOption(initial);
+  await expect.poll(() => api("GET", "/default")).toEqual(standard);
   await saved(page);
   await composer(page).fill("Без стиля");
   await page.getByRole("button", { name: "Send", exact: true }).click();

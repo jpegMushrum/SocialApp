@@ -17,7 +17,7 @@ const SUMMARY: &str = "
     p.author_id = $1 AND p.draft IS NOT NULL AS has_draft,
     l.version_id, v.version, v.kind, COALESCE(l.is_favorite, false) AS is_favorite, l.last_used_at,
     COALESCE(supports_quick_input(v), false) AS supports_quick_input,
-    COALESCE(l.is_default, false) AS is_default";
+    COALESCE(l.version_id = (SELECT quick_input_version($1)), false) AS is_default";
 
 const JOINS: &str = "
     FROM plugins p JOIN users u ON u.id = p.author_id
@@ -28,8 +28,9 @@ const JOINS: &str = "
 pub async fn list(db: &PgPool, user: Uuid) -> AppResult<Vec<Plugin>> {
     Ok(sqlx::query_as(&format!(
         "SELECT {SUMMARY} {JOINS}
+        LEFT JOIN plugin_starters s ON s.plugin_id = p.id
         WHERE (p.author_id = $1 AND p.deleted_at IS NULL) OR l.user_id IS NOT NULL
-        ORDER BY COALESCE(l.added_at, p.created_at) DESC"
+        ORDER BY COALESCE(l.added_at, p.created_at) DESC, s.position, p.id"
     ))
     .bind(user)
     .fetch_all(db)
@@ -209,8 +210,7 @@ pub async fn delete(db: &PgPool, user: Uuid, id: Uuid) -> AppResult<()> {
 pub async fn default_source(db: &PgPool, user: Uuid) -> AppResult<Option<Source>> {
     Ok(sqlx::query_as(
         "SELECT v.kind, v.html, v.css, v.js, v.uniforms, v.resources
-         FROM plugin_library l JOIN plugin_versions v ON v.id = l.version_id
-         WHERE l.user_id = $1 AND l.is_default",
+         FROM plugin_versions v WHERE v.id = quick_input_version($1)",
     )
     .bind(user)
     .fetch_optional(db)

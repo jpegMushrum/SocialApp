@@ -15,7 +15,12 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const code = (page) => page.locator(".cm-content");
 const preview = (page) => page.frameLocator('iframe[title="Предпросмотр"]');
 const output = (page) => page.frameLocator(".message iframe");
-const template = (page, name) => page.locator(".plugin-grid button").filter({ hasText: name });
+const template = (page, name) => button(page.locator(".plugin-grid"), name);
+
+async function openAdded(page, name) {
+  await button(page, "Добавленные").click();
+  await template(page, name).click();
+}
 
 async function openSaved(page) {
   await showChats(page);
@@ -68,7 +73,7 @@ test("one saved document combines three templates, previews and survives reload"
   await composer(page).fill("свет");
   await composer(page).press("ControlOrMeta+a");
   await button(page, "Плагины").click();
-  await template(page, "Волна").click();
+  await openAdded(page, "Волна");
   await page.locator('input[type="range"]').first().press("End");
   await button(page, "Применить").click();
   await expect(page.locator(".plugin-library")).toHaveCount(0);
@@ -77,7 +82,7 @@ test("one saved document combines three templates, previews and survives reload"
   await page.keyboard.insertText(" рядом ");
   for (const name of ["Счётчик", "Открытка"]) {
     await button(page, "Плагины").click();
-    await template(page, name).click();
+    await openAdded(page, name);
     await button(page, "Применить").click();
   }
   await button(page, "Предпросмотр").click();
@@ -141,7 +146,7 @@ test("saving a composed counter as a template preserves independent nested conte
   const page = await app.newPage(await app.createAccount("nested"));
   await openSaved(page);
   await button(page, "Плагины").click();
-  await template(page, "Счётчик").click();
+  await openAdded(page, "Счётчик");
   await button(page, "Применить").click();
   await button(page, "Плагины").click();
   await button(page, "Создать стикер").click();
@@ -242,7 +247,7 @@ test("source tabs, sandbox boundaries and literal text in a narrow viewport", as
   await expect(page.locator("#chat-list")).toBeHidden();
   await expect(button(page, "К списку чатов")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await template(page, "Волна").click();
+  await openAdded(page, "Волна");
   await expect(button(page, "Применить")).toBeDisabled();
   await button(page, "Закрыть плагины").click();
   await source(page, "HTML", "<strong>Demo</strong>");

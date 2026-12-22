@@ -508,7 +508,8 @@
 }
 @media (max-width: 520px) {
   .plugin-library { padding-inline: 10px; }
-  .plugin-grid { gap: 5px; }
+  .plugin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .plugin-card strong { -webkit-line-clamp: 3; }
   .chat-input:has(.plugin-toggle) { gap: 4px; }
   .chat-input:has(.plugin-toggle) .btn { padding-inline: 9px; }
   .document-actions { gap: 5px; padding: 0 6px; }

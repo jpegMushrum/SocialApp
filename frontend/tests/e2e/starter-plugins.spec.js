@@ -1,0 +1,190 @@
+import {
+  composer,
+  expect,
+  messages,
+  openChat,
+  pluginApi,
+  reloadSignedIn,
+  showChats,
+  test,
+} from "./fixtures.js";
+import { applyTemplate, describeTemplate } from "../../src/plugins/templates.js";
+
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const code = (page) => page.locator(".cm-content");
+const animated = ["Радуга", "Волна по буквам", "Печатная машинка"];
+const sample = "Я 👩‍💻 е\u0301";
+
+async function saved(page) {
+  await showChats(page);
+  await openChat(page, "Избранное");
+}
+
+async function apply(page, name) {
+  await button(page, "Плагины").click();
+  await button(page, "Добавленные").click();
+  await button(page.locator(".plugin-grid"), name).click();
+  await button(page, "Применить").click();
+  await expect(page.locator(".plugin-library")).toBeHidden();
+}
+
+test("new libraries share stable public versions, with independent pins and no publisher permissions", async ({
+  app,
+  request,
+}) => {
+  const account = await app.createAccount("starter");
+  const user = await pluginApi(request, account);
+  const other = await pluginApi(request, await app.createAccount("pins"));
+  const library = await user("GET");
+  const standard = library.find((item) => item.is_default);
+  expect(library).toHaveLength(17);
+  expect(library.filter((item) => item.is_default)).toHaveLength(1);
+  expect(standard).toMatchObject({
+    name: "Стандартный текст",
+    username: "diffract",
+    supports_quick_input: true,
+  });
+  expect(library.map((item) => item.version_id)).toEqual((await other("GET")).map((item) => item.version_id));
+  expect(library.filter((item) => item.supports_quick_input).map((item) => item.name)).toEqual([
+    standard.name,
+    ...animated.map((name) => name + " (текст)"),
+  ]);
+  for (const item of library) {
+    expect(item.author_id).toBe(standard.author_id);
+    expect(item).not.toHaveProperty("js");
+    const detail = await user("GET", "/" + item.id);
+    expect(detail.versions).toMatchObject([{ id: item.version_id, version: 1, stable: true }]);
+    const source = await user("GET", "/" + item.id + "/versions/" + item.version_id);
+    const template = describeTemplate(source);
+    const values = Object.fromEntries(
+      template.fields.map((field) => [field.name, field.type === "String" ? sample : field.initial]),
+    );
+    const html = source.kind === "Modifier" ? sample : "";
+    const insertion = applyTemplate(
+      { html, css: "", js: "" },
+      { from: 0, to: html.length },
+      template,
+      values,
+    );
+    expect(insertion.source.html).not.toContain("{{");
+    expect(insertion.source.html).not.toBe("");
+  }
+  await user("DELETE", "/" + standard.id, undefined, 404);
+  await user(
+    "PUT",
+    "/" + standard.id + "/versions/" + standard.version_id + "/stable",
+    { stable: false },
+    404,
+  );
+  const first = library.find((item) => item.name === "Радуга (текст)");
+  await user("PUT", "/default", { version_id: first.version_id });
+  await user("DELETE", "/" + first.id + "/library");
+  expect((await user("GET")).find((item) => item.is_default).id).toBe(standard.id);
+  await user("DELETE", "/" + standard.id + "/library");
+  expect(await user("GET", "/default")).toBeNull();
+  const fresh = await pluginApi(request, account);
+  expect(await fresh("GET")).toHaveLength(15);
+  expect(await other("GET")).toHaveLength(17);
+  const page = await app.newPage(account);
+  await saved(page);
+  await composer(page).fill("Без плагина");
+  await composer(page).press("Enter");
+  await expect(messages(page)).toContainText("Без плагина");
+  await expect(messages(page).locator("iframe")).toHaveCount(0);
+});
+
+test("selected markup and combined effects survive editing, preview, sending and reload", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("combine"));
+  await saved(page);
+  await composer(page).fill(sample);
+  await composer(page).press("ControlOrMeta+a");
+  await expect(page.locator("#fmt-menu")).toHaveCount(0);
+  await apply(page, "Жирный");
+  for (const name of animated) {
+    await code(page).press("ControlOrMeta+a");
+    await apply(page, name);
+  }
+  await button(page, "Предпросмотр").click();
+  const preview = page.frameLocator('iframe[title="Предпросмотр"]').locator("strong");
+  await expect(preview).toHaveText(sample);
+  await button(page, "Отправить").click();
+  const strong = messages(page).frameLocator("iframe").locator("strong");
+  await expect(strong).toHaveText(sample);
+  await reloadSignedIn(page);
+  await saved(page);
+  await expect(strong).toHaveText(sample);
+  const effects = await strong.evaluate((root) =>
+    root.getAnimations({ subtree: true }).map(({ effect }) => {
+      const frame = effect.getKeyframes()[0];
+      return ["transform", "color", "opacity"].find((key) => key in frame);
+    }),
+  );
+  for (const name of ["transform", "color", "opacity"]) {
+    expect(effects.filter((effect) => effect === name)).toHaveLength(3);
+  }
+});
+
+test("quick effects preserve line breaks and emoji clusters on a narrow screen", async ({ app, request }) => {
+  const account = await app.createAccount("glyphs");
+  const api = await pluginApi(request, account);
+  const library = await api("GET");
+  const page = await app.newPage(account, { viewport: { width: 390, height: 844 } });
+  for (const name of animated) {
+    const item = library.find((plugin) => plugin.name === name + " (текст)");
+    await page.locator('header [data-page="profile"]').click();
+    await page.getByText("Настройки", { exact: true }).click();
+    const select = page.getByRole("combobox", { name: "Плагин по умолчанию" });
+    await select.selectOption(item.version_id);
+    await expect(select).toHaveValue(item.version_id);
+    await saved(page);
+    await composer(page).fill(sample);
+    await composer(page).press("End");
+    await composer(page).press("Shift+Enter");
+    await page.keyboard.insertText("🇷🇺");
+    await composer(page).press("Enter");
+    await expect(messages(page)).toHaveCount(animated.indexOf(name) + 1);
+    const root = messages(page).last().frameLocator("iframe").locator("body > span");
+    await expect(root).toHaveText(sample + "\n🇷🇺", { useInnerText: true });
+    await expect(root.locator("br")).toHaveCount(1);
+    await expect(root.locator(":scope > span")).toHaveText(["Я", "👩‍💻", "е\u0301", "🇷🇺"]);
+    expect(await root.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(4);
+  }
+});
+
+test("the typography modifiers compose through the same library workflow", async ({ app }) => {
+  const page = await app.newPage(await app.createAccount("typography"));
+  await saved(page);
+  await composer(page).fill("Текст");
+  await composer(page).press("ControlOrMeta+a");
+  await apply(page, "Жирный");
+  for (const name of ["Подчёркнутый", "Зачёркнутый", "Шрифт", "Цвет текста", "Размер текста"]) {
+    await code(page).press("ControlOrMeta+a");
+    await apply(page, name);
+  }
+  await button(page, "Отправить").click();
+  const body = messages(page).frameLocator("iframe").locator("body");
+  const styled = body.locator("s u strong");
+  await expect(styled).toHaveText("Текст");
+  await expect(styled).toHaveCSS("color", "rgb(165, 180, 252)");
+  await expect(styled).toHaveCSS("font-family", "serif");
+  await expect(styled).toHaveCSS("font-size", "18.2px");
+});
+
+test("a modifier wraps a multiline selection inside an animated quick draft", async ({ app, request }) => {
+  const account = await app.createAccount("lines");
+  const api = await pluginApi(request, account);
+  const wave = (await api("GET")).find((item) => item.name === "Волна по буквам (текст)");
+  await api("PUT", "/default", { version_id: wave.version_id });
+  const page = await app.newPage(account);
+  await saved(page);
+  await composer(page).fill("a < b");
+  await composer(page).press("End");
+  await composer(page).press("Shift+Enter");
+  await page.keyboard.insertText("c & d");
+  await composer(page).press("ControlOrMeta+a");
+  await apply(page, "Подчёркнутый");
+  await button(page, "Отправить").click();
+  const selection = messages(page).frameLocator("iframe").locator("u");
+  await expect(selection).toHaveText("a < b\nc & d", { useInnerText: true });
+  await expect(selection.locator("br")).toHaveCount(1);
+});
