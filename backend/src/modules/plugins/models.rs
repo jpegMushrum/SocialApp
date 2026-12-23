@@ -35,6 +35,37 @@ pub struct Version {
 }
 
 #[derive(Serialize, FromRow)]
+pub struct Likes {
+    pub like_count: i64,
+    pub is_liked: bool,
+}
+
+// Public cards always describe the latest release, even for the author.
+#[derive(Serialize, FromRow)]
+pub struct PluginCard {
+    pub id: Uuid,
+    pub username: String,
+    pub name: String,
+    pub description: String,
+    pub cover: String,
+    pub kind: String,
+    pub version: i32,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub likes: Likes,
+}
+
+#[derive(Serialize, FromRow)]
+pub struct Overview {
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub card: PluginCard,
+    #[sqlx(json)]
+    pub versions: Vec<Version>,
+    pub pinned_version_id: Option<Uuid>,
+}
+
+#[derive(Serialize, FromRow)]
 pub struct Detail {
     #[serde(flatten)]
     #[sqlx(flatten)]

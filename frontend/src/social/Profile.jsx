@@ -1,14 +1,68 @@
 import { useState } from "react";
 import { users, media, plugins } from "../api.js";
 import { useLibraryResource } from "../plugins/editor/library.js";
+import { pluginUrl } from "../plugins/links.js";
+import { PluginFace } from "../plugins/editor/PluginCard.jsx";
+import { Feed } from "./Posts.jsx";
 import Avatar from "../shared/Avatar.jsx";
 import { Text } from "../shared/Emoji.jsx";
 import { useResource, useSession, useTask } from "../shared/hooks.js";
 import { RecoveryModal, SecurityCard } from "../devices/Recovery.jsx";
 
-export function Profile({ username }) {
+export function Profile({ username, section = "posts" }) {
+  const [tab, setTab] = useState(section);
+  const { user } = useSession();
+  const author = username || user.username;
+  return (
+    <>
+      <ProfileHeader username={author} />
+      <div className="profile-tabs" role="tablist" aria-label="Профиль">
+        <button type="button" role="tab" aria-selected={tab === "posts"} onClick={() => setTab("posts")}>
+          Посты
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "plugins"} onClick={() => setTab("plugins")}>
+          Плагины
+        </button>
+      </div>
+      <section role="tabpanel" aria-label={tab === "posts" ? "Посты" : "Плагины"}>
+        {tab === "posts" ? <Feed username={author} /> : <ProfilePlugins username={author} />}
+      </section>
+    </>
+  );
+}
+
+function ProfilePlugins({ username }) {
+  const { data, error, reload } = useResource(plugins.byAuthor, username);
+  if (error) return (
+    <p role="alert" className="error-msg">
+      {error.message} <button className="view-control" onClick={reload}>Повторить</button>
+    </p>
+  );
+  if (!data) return <p role="status">Загрузка…</p>;
+  if (!data.length) return <p className="muted">Пока нет плагинов</p>;
+  return (
+    <div className="plugin-grid profile-plugins">
+      {data.map((plugin) => (
+        <a
+          key={plugin.id}
+          className="plugin-card"
+          href={pluginUrl(plugin.id)}
+          aria-label={plugin.name}
+          title={plugin.name}
+        >
+          <PluginFace item={plugin}>
+            v{plugin.version}
+            <b data-liked={plugin.is_liked}>{plugin.is_liked ? "♥" : "♡"} {plugin.like_count}</b>
+          </PluginFace>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function ProfileHeader({ username }) {
   const { user, navigate, chat } = useSession();
-  const { data: profile, error, reload } = useResource(users.profile, username || user.username);
+  const { data: profile, error, reload } = useResource(users.profile, username);
   const follow = useTask();
   const [showKeys, setShowKeys] = useState(false);
   if (error) return <div className="error-msg">{error.message || "Failed to load profile"}</div>;

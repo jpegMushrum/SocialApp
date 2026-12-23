@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useSession } from "../../shared/hooks.js";
 import PluginDetails from "./PluginDetails.jsx";
 import PluginDraft from "./PluginDraft.jsx";
+import PluginOverview from "./PluginOverview.jsx";
 
 function PluginLookup({ cancel }) {
   const { navigate } = useSession();
@@ -41,6 +42,7 @@ function PluginLookup({ cancel }) {
   );
 }
 
-export default function PluginPage({ lookup, ...props }) {
+export default function PluginPage({ lookup, viewId, ...props }) {
+  if (viewId) return <PluginOverview id={viewId} cancel={props.cancel} />;
   return lookup ? <PluginLookup cancel={props.cancel} /> : <PluginDraft {...props} />;
 }

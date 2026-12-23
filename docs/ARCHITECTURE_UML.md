@@ -12,7 +12,7 @@ flowchart LR
     api["Бэкенд :3000<br/>Rust + Tokio + Axum"]
     pg[("PostgreSQL 16")]
     redis[("Redis 7")]
-    minio[("MinIO<br/>два бакета")]
+    minio[("Silo (S3)<br/>два бакета")]
 
     browser -->|HTTP и WebSocket| vite
     vite -->|/api| api
@@ -23,7 +23,7 @@ flowchart LR
     browser -->|Публичные медиа| minio
 ```
 
-Локально [Docker Compose](../docker-compose.yml) запускает PostgreSQL (`5432`), Redis (`6379`) и MinIO (`9000` для API, `9001` для консоли). Бэкенд и Vite запускаются с хоста. Elasticsearch (`9200`) можно пропустить. В [конфигурации бэкенда](../backend/.env.example) его URL обязателен.
+Локально [Docker Compose](../docker-compose.yml) запускает PostgreSQL (`5432`), Redis (`6379`), Silo (`9000`), бэкенд (`3000`) и Vite (`5173`). Vite читает исходники с хоста и пересылает запросы к API внутри сети Compose. Elasticsearch (`9200`) доступен в профиле `search`.
 
 **Тестовый стенд**
 

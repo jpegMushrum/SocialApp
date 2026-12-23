@@ -3,6 +3,8 @@ mod models;
 mod repo;
 mod uniforms;
 
+pub use handlers::by_author;
+
 use axum::{
     extract::DefaultBodyLimit,
     routing::{get, put},
@@ -27,6 +29,11 @@ pub fn router() -> Router<AppState> {
                 .delete(handlers::delete),
         )
         .route("/{id}/versions/{version_id}", get(handlers::source))
+        .route("/{id}/overview", get(handlers::overview))
+        .route(
+            "/{id}/like",
+            axum::routing::post(handlers::like).delete(handlers::unlike),
+        )
         .route("/{id}/versions/{version_id}/stable", put(handlers::stable))
         .route(
             "/{id}/library",

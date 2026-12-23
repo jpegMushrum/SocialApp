@@ -8,6 +8,16 @@ function initials(name) {
   return (first + last).toUpperCase();
 }
 
+export function PluginFace({ item, children }) {
+  return (
+    <>
+      <span aria-hidden="true">{item.icon || initials(item.name)}</span>
+      <strong>{item.name}</strong>
+      <small>{children ?? (item.kind || (item.has_draft ? "Черновик" : "Выбрать версию"))}</small>
+    </>
+  );
+}
+
 export default function PluginCard({ item, open, showMenu }) {
   const press = useRef(null);
   const held = useRef(false);
@@ -76,9 +86,7 @@ export default function PluginCard({ item, open, showMenu }) {
       onPointerCancel={cancelPress}
       onPointerLeave={cancelPress}
     >
-      <span aria-hidden="true">{item.icon || initials(item.name)}</span>
-      <strong>{item.name}</strong>
-      <small>{item.kind || (item.has_draft ? "Черновик" : "Выбрать версию")}</small>
+      <PluginFace item={item} />
     </button>
   );
 }

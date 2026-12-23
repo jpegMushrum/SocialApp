@@ -1,10 +1,21 @@
 import { useMemo, useState } from "react";
-import { isNumeric } from "../uniforms.js";
+import { isNumeric, readFields, referenceIssue, schemaError } from "../uniforms.js";
 import { applyTemplate, insertionId } from "../templates.js";
 import { serializeDocument } from "../document.js";
 import DocumentFrame from "../runtime/DocumentFrame.jsx";
 import LivePreview from "./LivePreview.jsx";
 import { sampleIssue } from "./SourceEditor.jsx";
+
+// Preview always starts with a fresh document, independent of chat and post drafts.
+export function sample(source, kind = source.kind, fields = readFields(source)) {
+  const html = kind === "Modifier" ? "Пример" : "";
+  const problem = schemaError(fields);
+  return {
+    template: { ...source, kind, fields: problem ? [] : fields },
+    snapshot: { source: { html, css: "", js: "" }, range: { from: 0, to: html.length } },
+    issue: problem ? { message: problem } : referenceIssue(source, fields),
+  };
+}
 
 function Uniform({ field, value, change }) {
   const { type, label, min, max, step } = field;

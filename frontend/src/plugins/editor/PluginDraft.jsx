@@ -2,21 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { plugins } from "../../api.js";
 import { useTask } from "../../shared/hooks.js";
 import { serializeDocument } from "../document.js";
-import { readFields, referenceIssue, schemaError } from "../uniforms.js";
+import { readFields, schemaError } from "../uniforms.js";
 import UniformEditor from "./UniformEditor.jsx";
 import SourceEditor, { SourceTabs } from "./SourceEditor.jsx";
-import TemplateSettings, { prepareTemplate } from "./TemplateSettings.jsx";
+import TemplateSettings, { prepareTemplate, sample } from "./TemplateSettings.jsx";
 import { versionSource } from "./library.js";
-
-function sample(source, kind, fields) {
-  const html = kind === "Modifier" ? "Пример" : "";
-  const problem = schemaError(fields);
-  return {
-    template: { ...source, kind, fields: problem ? [] : fields },
-    snapshot: { source: { html, css: "", js: "" }, range: { from: 0, to: html.length } },
-    issue: problem ? { message: problem } : referenceIssue(source, fields),
-  };
-}
 
 function checkRelease(source) {
   serializeDocument(source);

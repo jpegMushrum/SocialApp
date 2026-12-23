@@ -33,7 +33,7 @@
 | Фронтенд | React 19, JavaScript (JSX), Vite |
 | БД | PostgreSQL 16 |
 | Кеш / PubSub | Redis 7, подключение при старте. Модули пока не используют Redis |
-| Хранилище медиа | Локально MinIO, на стенде S3-совместимый сервис `object-store` |
+| Хранилище медиа | Локально Silo, на стенде S3-совместимый сервис `object-store` |
 | Поиск | Elasticsearch 8 в локальном Compose, индексация пока не реализована |
 | Веб-чат | WebSocket, по умолчанию шифрование для зарегистрированных устройств |
 | Нативный чат | Rust, egui, OpenMLS. Отдельный журнал событий и зашифрованные вложения |
@@ -155,36 +155,38 @@ CorsLayer::new().allow_origin(Any)  // разрешено всем
 
 | Файл | Назначение |
 |---|---|
-| [docker-compose.yml](../docker-compose.yml) | Локальные PostgreSQL, Redis, MinIO и Elasticsearch. Бэкенд и Vite запускаются отдельно |
+| [docker-compose.yml](../docker-compose.yml) | Локальные Vite, бэкенд, PostgreSQL, Redis и Silo. Elasticsearch доступен в профиле `search` |
 | `.env` в корне | Необязательные переопределения значений Compose. Для запуска с настройками по умолчанию не нужен |
-| [backend/.env.example](../backend/.env.example) | Шаблон для запуска бэкенда с хоста |
-| `backend/.env` | Локальные значения для `dotenvy`. Запускайте бэкенд из каталога `backend` |
+| [backend/.env.example](../backend/.env.example) | Шаблон настроек локального бэкенда |
+| `backend/.env` | Compose передаёт переменные контейнеру при запуске. При запуске из каталога `backend` их читает `dotenvy` |
 | [.gitignore](../.gitignore) | Исключает `target/`, `node_modules/` и локальные `.env` |
 | [deploy/staging/compose.yml](../deploy/staging/compose.yml) | Стек CI и стенда с готовыми образами бэкенда и Caddy |
 | [deploy/staging/Caddyfile](../deploy/staging/Caddyfile) | Раздача фронтенда, проксирование `/api/*` с WebSocket и чтение публичных медиа |
 
 ### Docker-сервисы
 
-| Контейнер | Образ | Порты | Данные |
+| Сервис | Образ | Порты | Данные |
 |---|---|---|---|
-| `diffract-postgres` | postgres:16-alpine | 5432 | volume `postgres_data` |
-| `diffract-redis` | redis:7-alpine | 6379 | volume `redis_data` |
-| `diffract-minio` | minio/minio:latest | 9000 (API), 9001 (UI) | volume `minio_data` |
-| `diffract-elasticsearch` | elasticsearch:8.13.0 | 9200 | volume `elastic_data` |
+| `frontend` | [Vite на Node.js 24](../frontend/Dockerfile) | 5173 | Исходники с хоста, зависимости в образе |
+| `backend` | [Rust и Debian](../backend/Dockerfile) | 3000 | Миграции встроены в бинарный файл |
+| `postgres` | postgres:16-alpine | 5432 | volume `postgres_data` |
+| `redis` | redis:7-alpine | 6379 | volume `redis_data` |
+| `minio` | pgsty/silo | 9000 (S3 API) | volume `minio_data` |
+| `elasticsearch` | elasticsearch:8.13.0 | 9200 | volume `elastic_data` |
 
-PostgreSQL и Redis должны принимать подключения до запуска бэкенда. При старте бэкенд применяет миграции и пытается подготовить бакет для медиа. Для работы с файлами нужен MinIO. Elasticsearch можно оставить выключенным.
+При `docker compose up` бэкенд ждёт готовности PostgreSQL, Redis и Silo, применяет миграции и подготавливает бакет. Vite стартует после успешной проверки API. Для запуска с Elasticsearch используйте `docker compose --profile search up -d --build --wait`.
 
-Локальный Compose публикует порты контейнеров на всех интерфейсах. Используйте стандартные пароли только в изолированном окружении разработки. Порядок остановки и удаления данных приведён в [разделе 13](#сброс-базы-данных).
+Локальный Compose публикует порты только на `127.0.0.1`. Используйте стандартные пароли только в изолированном окружении разработки. Порядок остановки и удаления данных приведён в [разделе 13](#сброс-базы-данных).
 
 ### Переменные окружения (backend/.env)
 
-[Config::from_env()](../backend/src/config.rs) требует 10 переменных. Если вы меняете настройки Compose, синхронизируйте с ними параметры бэкенда.
+[Config::from_env()](../backend/src/config.rs) требует 10 переменных. В контейнере Compose переопределяет адреса сервисов, учётные данные PostgreSQL, Redis и S3, адрес прослушивания API и публичный адрес медиа. Остальные настройки, включая `JWT_SECRET`, берутся из `backend/.env`.
 
 | Обязательные переменные | Назначение |
 |---|---|
 | `DATABASE_URL` | Строка PostgreSQL с `POSTGRES_USER`, `POSTGRES_PASSWORD`, портом 5432 и `POSTGRES_DB` |
 | `REDIS_URL` | Строка Redis с `REDIS_PASSWORD` и портом 6379 |
-| `S3_ENDPOINT`, `S3_BUCKET` | Адрес S3 API MinIO и имя публичного бакета. Для MLS сервер вычисляет имя отдельного бакета |
+| `S3_ENDPOINT`, `S3_BUCKET` | Адрес S3 API и имя публичного бакета. Для MLS сервер вычисляет имя отдельного бакета |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | В локальном Compose соответствуют `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD` |
 | `ELASTICSEARCH_URL` | Адрес для конфигурации. Подключение к поиску при старте не выполняется |
 | `JWT_SECRET` | Локальный ключ подписи токенов. Замените значение из шаблона |
@@ -520,6 +522,7 @@ main.rs
       ├── /api/devices       → modules::devices::router()
       ├── /api/users         → modules::users::router()
       ├── /api/posts         → modules::posts::router()
+      ├── /api/plugins       → modules::plugins::router()
       ├── /api/messenger     → modules::messenger::router()
       │     ├── REST: handlers.rs
       │     └── WS:   ws.rs → hub.rs → WsServerMessage
@@ -580,7 +583,7 @@ frontend/
     ├── auth/                 # вход и регистрация
     ├── social/               # лента, посты, профили, подписки и уведомления
     ├── devices/              # регистрация, подтверждение и восстановление ключей
-    ├── plugins/              # шаблоны, CodeMirror и песочница сообщений в «Избранном»
+    ├── plugins/              # библиотека, страницы плагинов, CodeMirror и песочница
     ├── chat/                 # диалоги, история, обмен сообщениями и WebSocket
     │   ├── composer/         # поле ввода, выделение, форматирование и эмодзи
     │   └── content/          # разбор сообщений, текстовые эффекты и вложения
@@ -591,7 +594,7 @@ frontend/
 ```
 
 ### `vite.config.js`
-Vite слушает порт `5173` и пересылает `/api/*`, включая WebSocket, на `http://127.0.0.1:3000`. Для другого адреса задайте `DIFFRACT_API_ORIGIN` в окружении процесса Vite.
+Vite слушает порт `5173` и пересылает `/api/*`, включая WebSocket, на `DIFFRACT_API_ORIGIN`. В Compose это `http://backend:3000`, при запуске с хоста по умолчанию используется `http://127.0.0.1:3000`.
 
 ### `api.js`
 Центральный модуль для всех HTTP-запросов. Экспортирует именованные объекты по доменам:
@@ -718,11 +721,21 @@ CSS-переменные в `:root`:
 | Метод | Путь | Auth | Тело | Ответ |
 |---|---|---|---|---|
 | GET | `/users/{username}` | optional | — | `ProfileResponse` |
+| GET | `/users/{username}/posts` | ✓ | `?before&limit` | `PostResponse[]` |
+| GET | `/users/{username}/plugins` | ✓ | — | `PluginCard[]` с последней выпущенной версией каждого плагина |
 | PATCH | `/users/profile` | ✓ | `{display_name?, bio?, avatar_url?}` | `ProfileResponse` |
 | POST | `/users/{username}/follow` | ✓ | — | `{message}` |
 | DELETE | `/users/{username}/follow` | ✓ | — | `{message}` |
 | GET | `/users/{username}/followers` | — | `?offset&limit` | `UserListItem[]` |
 | GET | `/users/{username}/following` | — | `?offset&limit` | `UserListItem[]` |
+
+### Плагины в профиле
+
+| Метод | Путь | Auth | Тело | Ответ |
+|---|---|---|---|---|
+| GET | `/plugins/{id}/overview` | ✓ | — | Карточка плагина, история версий и ID закреплённой версии пользователя |
+| GET | `/plugins/{id}/versions/{version_id}` | ✓ | — | Исходники, описание параметров и ресурсы |
+| POST, DELETE | `/plugins/{id}/like` | ✓ | — | `{like_count, is_liked}` для всего плагина |
 
 ### Posts
 
@@ -948,14 +961,15 @@ refresh_tokens
 
 ### Требования
 
-- [Rust](https://rustup.rs/) stable и Cargo. Для [нативного клиента](../secure-client/Cargo.toml) указан минимум Rust 1.92. На Windows используйте MSVC с инструментами сборки C++ и Windows SDK.
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) с Linux-контейнерами или Docker Engine с Compose.
-- [Node.js](https://nodejs.org/) и npm. В CI используется Node.js 24, для Playwright требуется версия 20 или новее.
+Для веб-приложения нужен [Docker Desktop](https://www.docker.com/products/docker-desktop/) с Linux-контейнерами или Docker Engine с Compose. Rust, Node.js и зависимости для веб-приложения устанавливаются в образах.
+
+- Для запуска бэкенда с хоста или сборки [нативного клиента](../secure-client/Cargo.toml) нужны [Rust](https://rustup.rs/) stable и Cargo. Для нативного клиента указан минимум Rust 1.92. На Windows используйте MSVC с инструментами сборки C++ и Windows SDK.
+- Для локального запуска Vite или Playwright нужны [Node.js](https://nodejs.org/) и npm. В CI используется Node.js 24.
 - [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) нужен только для ручных операций с миграциями.
 
 ### Первый запуск
 
-Команды рассчитаны на локальную разработку. Откройте корень клонированного репозитория в двух терминалах. В корне нет общего `Cargo.toml`. Проекты `backend` и `secure-client` собираются отдельно, оба подключают `mls-wire` по относительному пути.
+Выполняйте команды из корня проекта.
 
 **1. Подготовьте конфигурацию.** Если `backend/.env` уже есть, сравните его с [шаблоном](../backend/.env.example) и сохраните свои значения. Для новой копии выберите команду под свою оболочку и выполните её из корня проекта.
 
@@ -974,54 +988,42 @@ if (-not (Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env
 Создайте случайный ключ и вставьте результат в `JWT_SECRET` в `backend/.env`. Храните его только в локальном файле.
 
 ```bash
-node -p "require('node:crypto').randomBytes(32).toString('hex')"
+docker run --rm node:24-alpine node -p "require('node:crypto').randomBytes(32).toString('hex')"
 ```
 
-**2. Запустите инфраструктуру** из корня в первом терминале.
+**2. Соберите и запустите приложение.** Compose дождётся готовности всех пяти сервисов.
 
 ```bash
-docker compose up -d postgres redis minio
+docker compose up -d --build --wait
 docker compose ps
 ```
 
-Дождитесь готовности сервисов. Elasticsearch не нужен для текущих сценариев, но оставьте `ELASTICSEARCH_URL` в файле. Если меняли пароли или имена в Compose, проверьте [соответствие настроек](#5-инфраструктура).
+Откройте [Diffract](http://127.0.0.1:5173/). После закрытия терминала контейнеры продолжат работу. При следующем запуске Docker они поднимутся автоматически, если вы не остановили их вручную (`restart: unless-stopped`).
 
-**3. Запустите бэкенд** в том же терминале. Рабочий каталог `backend` нужен, чтобы `dotenvy` нашёл `backend/.env`. При старте SQLx применит миграции.
-
-```bash
-cd backend
-cargo run --locked
-```
-
-**4. Проверьте API** во втором терминале. Первый запрос должен вернуть `204 No Content`, второй — `false` при настройках из шаблона. В Windows PowerShell используйте `curl.exe`.
+**3. Проверьте API.** Первый запрос должен вернуть `204 No Content`, второй — `false` при настройках из шаблона. В Windows PowerShell используйте `curl.exe`.
 
 ```bash
 curl -i http://127.0.0.1:3000/api/health
-curl http://127.0.0.1:3000/api/messenger/mode
+curl http://127.0.0.1:5173/api/messenger/mode
 ```
 
-**5. Запустите фронтенд** из корня во втором терминале.
+### Разработка
 
-```bash
-cd frontend
-npm ci
-npm run copy-emoji
-npm run dev
-```
-
-Откройте [веб-приложение](http://localhost:5173) по адресу, который вывел Vite. Для повторного запуска с установленными зависимостями и подготовленными эмодзи достаточно `npm run dev`. [Консоль MinIO](http://127.0.0.1:9001) использует локальные значения `S3_ACCESS_KEY` и `S3_SECRET_KEY` из шаблона.
+- Сохраняйте изменения в `frontend/src` на хосте. Vite обновляет React и CSS в открытом браузере. В контейнер также подключены `frontend/index.html` и `frontend/vite.config.js`.
+- После изменения зависимостей фронтенда выполните `docker compose up -d --build --wait frontend`.
+- После правок Rust, `mls-wire` или миграций выполните `docker compose up -d --build --wait backend`. Изменения `backend/.env` применяются через `docker compose up -d --wait backend`.
 
 Для [нативного MLS-клиента](#нативный-mls-клиент) нужен работающий бэкенд и зарегистрированный аккаунт. Vite для работы нативного клиента не требуется.
 
 ### Сброс базы данных
 
-Для обычной остановки завершите Vite и бэкенд через `Ctrl+C`, затем выполните `docker compose down` из корня. Именованные тома сохранятся.
+Для обычной остановки выполните `docker compose stop`. Для повторного запуска используйте `docker compose up -d --wait`. Команда `docker compose down` удаляет контейнеры и сеть, сохраняя именованные тома.
 
-> **Внимание.** Команда `docker compose down -v` удаляет тома этого проекта, включая данные PostgreSQL, Redis, MinIO и Elasticsearch. Используйте её только для полного сброса локального окружения. После сброса повторите запуск с шага 2.
+> **Внимание.** Команда `docker compose down -v` удаляет тома этого проекта, включая данные PostgreSQL, Redis, Silo и Elasticsearch. Используйте её только для полного сброса локального окружения. После сброса повторите запуск с шага 2.
 
 ### Тестирование чата с двумя аккаунтами
 
-1. Откройте [веб-приложение](http://localhost:5173) в обычном окне браузера и зарегистрируйте `user1`.
+1. Откройте [веб-приложение](http://127.0.0.1:5173) в обычном окне браузера и зарегистрируйте `user1`.
 2. Откройте тот же адрес в режиме инкогнито и зарегистрируйте `user2`.
 3. В первом окне выберите **Chats → + New → Direct**, введите `user2` и нажмите **Start**.
 4. Отправьте сообщение. Во втором окне откройте чат, ответьте и проверьте историю после обновления страницы.
@@ -1061,7 +1063,7 @@ Playwright сам запускает Vite на `127.0.0.1:4175` и копиру�
 ```bash
 cargo check --locked --manifest-path backend/Cargo.toml
 cargo check --locked --manifest-path secure-client/Cargo.toml
-docker compose logs -f postgres redis minio
+docker compose logs -f frontend backend postgres redis minio
 docker compose exec postgres psql -U diffract -d diffract
 ```
 
@@ -1279,7 +1281,7 @@ CREATE TABLE comments (
 CREATE INDEX idx_comments_post ON comments (post_id, created_at ASC);
 ```
 
-Миграция применится автоматически при следующем `cargo run`.
+Миграция применится при следующем запуске пересобранного бэкенда (`docker compose up -d --build --wait backend`).
 
 ---
 

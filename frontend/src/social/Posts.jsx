@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { media, posts } from "../api.js";
 import Avatar from "../shared/Avatar.jsx";
 import { Text } from "../shared/Emoji.jsx";
+import { splitPluginLinks } from "../plugins/links.js";
 import { useResource, useSession, useTask } from "../shared/hooks.js";
 
 function PostComposer({ onPublish }) {
@@ -98,7 +99,15 @@ function PostComposer({ onPublish }) {
   );
 }
 
-function PostCard({ post, detail, onDelete }) {
+function PostText({ text }) {
+  return splitPluginLinks(text).map((part, i) => i % 2 ? (
+    <a key={i} href={part} className="plugin-link" onClick={(event) => event.stopPropagation()}>
+      Открыть плагин ↗
+    </a>
+  ) : <Text key={i} text={part} />);
+}
+
+function PostCard({ post, detail, onDelete, username }) {
   const { user, navigate } = useSession();
   const { author, id } = post;
   const authorName = author.display_name || author.username;
@@ -106,7 +115,7 @@ function PostCard({ post, detail, onDelete }) {
   // A refresh started before this mutation may arrive after it completes.
   const [like, setLike] = useState(null);
   const { is_liked, like_count } = like ?? post;
-  const open = () => navigate("post", { id });
+  const open = () => navigate("post", { id, username });
 
   function toggleLike() {
     run(async () => {
@@ -148,7 +157,7 @@ function PostCard({ post, detail, onDelete }) {
         </div>
       </div>
       <div className="post-content post-body" data-id={id} onClick={detail ? undefined : open}>
-        <Text text={post.content} />
+        <PostText text={post.content} />
       </div>
       {post.media_urls?.length > 0 && (
         <div className="media-grid">
@@ -210,11 +219,16 @@ function LoadStatus({ id, error, loading, text, retry }) {
   );
 }
 
-export function Feed() {
-  const { data = [], error, loading, reload } = useResource(posts.feed);
+export function Feed({ username }) {
+  const { data = [], error, loading, reload } = useResource(username ? posts.byAuthor : posts.feed, username);
   const list = useRef(null);
   const [deleted, setDeleted] = useState(new Set());
-  const visible = data.filter((post) => !deleted.has(post.id));
+  const [older, setOlder] = useState([]);
+  const [end, setEnd] = useState(false);
+  const more = useTask();
+  // Deleting a post can move the first item of the next page into the refreshed page.
+  const all = older.length ? [...new Map([...data, ...older].map((post) => [post.id, post])).values()] : data;
+  const visible = all.filter((post) => !deleted.has(post.id));
   const status = error
     ? visible.length
       ? "Couldn’t refresh posts."
@@ -225,7 +239,15 @@ export function Feed() {
         : "Loading posts…"
       : visible.length
         ? ""
-        : "No posts yet. Write a post or follow someone to see their posts here.";
+        : username ? "Пока нет постов" : "No posts yet. Write a post or follow someone to see their posts here.";
+
+  function loadMore() {
+    more.run(async () => {
+      const page = await posts.byAuthor(username, all.at(-1).created_at);
+      setOlder((prev) => [...prev, ...page]);
+      setEnd(page.length < posts.pageSize);
+    });
+  }
 
   function refresh(id) {
     if (id) setDeleted((prev) => new Set(prev).add(id));
@@ -235,23 +257,29 @@ export function Feed() {
 
   return (
     <>
-      <PostComposer onPublish={reload} />
+      {!username && <PostComposer onPublish={reload} />}
       <section id="feed-list" ref={list} aria-label="Posts" tabIndex={-1}>
         <LoadStatus id="feed" error={error} loading={loading} text={status} retry={() => refresh()} />
         <div id="feed-items" aria-busy={loading}>
           {visible.map((post) => (
-            <PostCard key={post.id} post={post} onDelete={refresh} />
+            <PostCard key={post.id} post={post} onDelete={refresh} username={username} />
           ))}
         </div>
+        {username && data.length === posts.pageSize && !end && (
+          <button type="button" className="btn btn-outline" disabled={more.busy} onClick={loadMore}>
+            Показать ещё
+          </button>
+        )}
+        {more.error && <p role="alert" className="error-msg">{more.error}</p>}
       </section>
     </>
   );
 }
 
-export function PostPage({ id }) {
+export function PostPage({ id, username }) {
   const { navigate } = useSession();
   const { data, error, loading, reload } = useResource(posts.get, id);
-  const back = () => navigate("feed");
+  const back = () => username ? navigate("profile", { username }) : navigate("feed");
   return (
     <div>
       <button className="back-link view-control" id="back-link" onClick={back}>

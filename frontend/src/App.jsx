@@ -7,6 +7,7 @@ import { Profile, EditProfile, FollowList } from "./social/Profile.jsx";
 import Notifications from "./social/Notifications.jsx";
 import Chats from "./chat/Chats.jsx";
 import EditorBoundary from "./plugins/editor/EditorBoundary.jsx";
+import { clearPluginLink, linkedPlugin } from "./plugins/links.js";
 import { useConnection } from "./chat/useConnection.js";
 import DeviceBanners from "./devices/DeviceBanners.jsx";
 
@@ -104,7 +105,7 @@ function Workspace({ user, route, navigate, logout, children }) {
 
   return (
     <Session.Provider value={{ user, navigate, toast, chat, refreshBadge }}>
-      <Header page={route.page} {...{ navigate, logout, count }} />
+      <Header page={route.parent?.page ?? route.page} {...{ navigate, logout, count }} />
       {children}
       <DeviceBanners />
       {notice && <Toast key={notice.id} message={notice.text} dismiss={setNotice} />}
@@ -119,8 +120,9 @@ export default function App() {
   const main = useRef(null);
 
   const navigate = useCallback((page, params = {}) => {
+    if (page !== "login" && page !== "register") clearPluginLink();
     setRoute((previous) => {
-      if (page === "chats" && previous.parent && !params.chatId) return previous.parent;
+      if (page === "chats" && previous.parent?.page === "chats" && !params.chatId) return previous.parent;
       const parent = page === "plugin" ? (previous.parent ?? previous) : null;
       return { page, params, key: previous.key + 1, parent };
     });
@@ -138,14 +140,32 @@ export default function App() {
     return () => window.removeEventListener("auth:logout", reset);
   }, [reset]);
 
-  const enter = useCallback(
-    (account) => {
-      setUser(account);
-      setRestoring(false);
-      navigate("feed");
-    },
-    [navigate],
-  );
+  const enter = useCallback((account) => {
+    setUser(account);
+    setRestoring(false);
+    // Keep an incoming plugin URL across login and session restoration.
+    setRoute(({ key }) => ({ page: "feed", key: key + 1 }));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    function syncPlugin() {
+      const viewId = linkedPlugin();
+      setRoute((previous) => {
+        if (!viewId) return previous.params?.viewId ? previous.parent : previous;
+        if (previous.params?.viewId === viewId) return previous;
+        return {
+          page: "plugin",
+          key: previous.key + 1,
+          params: { viewId },
+          parent: previous.parent ?? previous,
+        };
+      });
+    }
+    syncPlugin();
+    window.addEventListener("hashchange", syncPlugin);
+    return () => window.removeEventListener("hashchange", syncPlugin);
+  }, [user]);
 
   useEffect(() => {
     if (!restoring) return;
@@ -173,6 +193,7 @@ export default function App() {
   }
 
   async function logout() {
+    clearPluginLink();
     try {
       await auth.logout();
     } catch {
@@ -181,7 +202,12 @@ export default function App() {
     reset();
   }
 
-  // Keep the original conversation, editor buffers and library tab when returning.
+  function closePlugin() {
+    clearPluginLink();
+    setRoute((current) => (current === route ? route.parent : current));
+  }
+
+  // Keep the original conversation, post draft or profile tab when returning.
   const base = route.parent ?? route;
   const Page = pages[base.page];
   const content = (
@@ -195,7 +221,7 @@ export default function App() {
             <EditorBoundary
               key={route.key}
               loadEditor={pluginPage}
-              cancel={() => setRoute((current) => (current === route ? route.parent : current))}
+              cancel={closePlugin}
               {...route.params}
             />
           )}

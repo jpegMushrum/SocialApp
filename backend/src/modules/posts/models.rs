@@ -11,9 +11,10 @@ pub struct CreatePostRequest {
     pub media_urls: Option<Vec<String>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct PostResponse {
     pub id: Uuid,
+    #[sqlx(flatten)]
     pub author: PostAuthor,
     pub content: String,
     pub media_urls: Vec<String>,
@@ -23,8 +24,9 @@ pub struct PostResponse {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct PostAuthor {
+    #[sqlx(rename = "author_id")]
     pub id: Uuid,
     pub username: String,
     pub display_name: Option<String>,

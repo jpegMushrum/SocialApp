@@ -1,7 +1,7 @@
 use sqlx::{types::Json, PgPool};
 use uuid::Uuid;
 
-use super::models::{Detail, Mark, Plugin, SavePlugin, Source};
+use super::models::{Detail, Likes, Mark, Overview, Plugin, PluginCard, SavePlugin, Source};
 use crate::errors::{AppError, AppResult};
 
 fn missing() -> AppError {
@@ -37,16 +37,88 @@ pub async fn list(db: &PgPool, user: Uuid) -> AppResult<Vec<Plugin>> {
     .await?)
 }
 
-// Deleted plugins remain readable only through a pre-existing pin.
-pub async fn detail(db: &PgPool, user: Uuid, id: Uuid) -> AppResult<Detail> {
-    sqlx::query_as(&format!(
-        "SELECT {SUMMARY},
-        CASE WHEN p.author_id = $1 THEN p.draft->'source' END AS draft,
-        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+const HISTORY: &str = "
+    COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'id', r.id, 'version', r.version, 'stable', r.stable, 'created_at', r.created_at
         ) ORDER BY r.version DESC)
         FROM plugin_versions r WHERE r.plugin_id = p.id
-            AND (p.deleted_at IS NULL OR l.version_id = r.id)), '[]') AS versions
+            AND (p.deleted_at IS NULL OR l.version_id = r.id)), '[]') AS versions";
+
+const CARD: &str = "
+    p.id, u.username, p.name, p.description, p.cover, latest.version, latest.kind,
+    (SELECT count(*) FROM plugin_likes WHERE plugin_id = p.id) AS like_count,
+    EXISTS(SELECT 1 FROM plugin_likes WHERE plugin_id = p.id AND user_id = $1) AS is_liked";
+
+const RELEASES: &str = "
+    FROM plugins p JOIN users u ON u.id = p.author_id
+    JOIN LATERAL (
+        SELECT v.version, v.kind, v.created_at FROM plugin_versions v
+        WHERE v.plugin_id = p.id ORDER BY v.version DESC LIMIT 1
+    ) latest ON true";
+
+pub async fn by_author(db: &PgPool, user: Uuid, username: &str) -> AppResult<Vec<PluginCard>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CARD} {RELEASES}
+         WHERE u.username = $2 AND p.deleted_at IS NULL
+         ORDER BY latest.created_at DESC, p.id"
+    ))
+    .bind(user)
+    .bind(username)
+    .fetch_all(db)
+    .await?)
+}
+
+pub async fn overview(db: &PgPool, user: Uuid, id: Uuid) -> AppResult<Overview> {
+    sqlx::query_as(&format!(
+        "SELECT {CARD}, {HISTORY}, l.version_id AS pinned_version_id {RELEASES}
+         LEFT JOIN plugin_library l ON l.plugin_id = p.id AND l.user_id = $1
+         WHERE p.id = $2 AND p.deleted_at IS NULL"
+    ))
+    .bind(user)
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(missing)
+}
+
+pub async fn set_liked(db: &PgPool, user: Uuid, id: Uuid, liked: bool) -> AppResult<Likes> {
+    let mut tx = db.begin().await?;
+    // Serialize writes with deletion and other likes before reading the new total.
+    sqlx::query(
+        "SELECT id FROM plugins WHERE id = $1 AND deleted_at IS NULL
+         AND EXISTS (SELECT 1 FROM plugin_versions WHERE plugin_id = $1)
+         FOR NO KEY UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(missing)?;
+    let change = if liked {
+        "INSERT INTO plugin_likes (plugin_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM plugin_likes WHERE plugin_id = $1 AND user_id = $2"
+    };
+    sqlx::query(change)
+        .bind(id)
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    let like_count = sqlx::query_scalar("SELECT count(*) FROM plugin_likes WHERE plugin_id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Likes {
+        like_count,
+        is_liked: liked,
+    })
+}
+
+// Deleted plugins remain readable only through a pre-existing pin.
+pub async fn detail(db: &PgPool, user: Uuid, id: Uuid) -> AppResult<Detail> {
+    sqlx::query_as(&format!(
+        "SELECT {SUMMARY}, {HISTORY},
+        CASE WHEN p.author_id = $1 THEN p.draft->'source' END AS draft
         {JOINS} WHERE p.id = $2 AND (l.user_id IS NOT NULL OR (p.deleted_at IS NULL AND
             (p.author_id = $1 OR EXISTS (SELECT 1 FROM plugin_versions WHERE plugin_id = p.id))))"
     ))

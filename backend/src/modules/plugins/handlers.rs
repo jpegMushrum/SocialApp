@@ -15,6 +15,44 @@ pub async fn list(State(state): State<AppState>, user: AuthUser) -> AppResult<Js
     Ok(Json(repo::list(&state.db, user.user_id).await?))
 }
 
+pub async fn by_author(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(username): Path<String>,
+) -> AppResult<Json<Vec<PluginCard>>> {
+    Ok(Json(
+        repo::by_author(&state.db, user.user_id, &username).await?,
+    ))
+}
+
+pub async fn overview(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Overview>> {
+    Ok(Json(repo::overview(&state.db, user.user_id, id).await?))
+}
+
+pub async fn like(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Likes>> {
+    Ok(Json(
+        repo::set_liked(&state.db, user.user_id, id, true).await?,
+    ))
+}
+
+pub async fn unlike(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Likes>> {
+    Ok(Json(
+        repo::set_liked(&state.db, user.user_id, id, false).await?,
+    ))
+}
+
 pub async fn default_source(
     State(state): State<AppState>,
     user: AuthUser,

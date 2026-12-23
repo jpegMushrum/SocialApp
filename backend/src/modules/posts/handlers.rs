@@ -85,6 +85,19 @@ pub async fn feed(
     Ok(Json(responses))
 }
 
+pub async fn by_author(
+    State(state): State<AppState>,
+    viewer: AuthUser,
+    Path(username): Path<String>,
+    Query(params): Query<FeedParams>,
+) -> AppResult<Json<Vec<PostResponse>>> {
+    let posts = PostsRepo::user_posts(
+        &state.db, viewer.user_id, &username, params.before, params.limit(),
+    )
+    .await?;
+    Ok(Json(posts))
+}
+
 // ─── Helpers ───
 
 async fn build_post_response(

@@ -888,6 +888,28 @@ input:focus, textarea:focus, .profile-settings select:focus {
 }
 
 /* ─── Profile card ─── */
+.profile-card { overflow-wrap: anywhere; }
+.profile-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+.profile-tabs button {
+  flex: 1;
+  padding: 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.profile-tabs button:hover { color: var(--text); }
+.profile-tabs [aria-selected=true] {
+  color: var(--interactive-text);
+  border-bottom-color: var(--accent);
+}
+
 .profile-top {
   display: flex;
   flex-wrap: wrap;

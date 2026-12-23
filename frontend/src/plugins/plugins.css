@@ -197,6 +197,61 @@
 }
 .plugin-card small { color: #a4a4b4; }
 .plugin-grid > p { grid-column: 1 / -1; }
+.plugin-grid.profile-plugins {
+  grid-template-columns: repeat(auto-fill, minmax(min(126px, 100%), 1fr));
+  gap: 12px;
+}
+.profile-plugins .plugin-card { text-align: center; text-decoration: none; }
+.profile-plugins small { display: flex; gap: 16px; font-size: 13px; }
+.profile-plugins b { font-weight: normal; }
+.profile-plugins [data-liked=true], .plugin-like[aria-pressed=true] { color: #fda4af; }
+.plugin-link { color: var(--interactive-text); text-decoration: none; }
+.plugin-link:hover { text-decoration: underline; }
+.plugin-details .plugin-link { display: inline-block; margin-top: 10px; }
+.plugin-overview { overflow-wrap: anywhere; }
+.plugin-overview .plugin-page-header { flex-wrap: nowrap; }
+.plugin-overview h2 { font-size: 16px; }
+.release-info, .release-actions, .release-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.release-info { justify-content: space-between; }
+.release-description { white-space: pre-wrap; line-height: 1.5; }
+.release-layout {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(0, 2.4fr);
+  gap: 20px;
+  align-items: start;
+}
+.release-layout aside .muted { margin-top: 6px; font-size: 13px; }
+.version-source { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.release-heading :is(span, time), .release-warning { color: #b1b1c1; font-size: 13px; }
+.release-heading time { margin-left: auto; }
+.release-code {
+  background: var(--surface);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.release-code .source-tabs { overflow-x: auto; }
+.release-code pre {
+  background: #101013;
+  padding: 14px;
+  white-space: pre-wrap;
+  min-height: 130px;
+  max-height: 40dvh;
+  overflow: auto;
+  font: 13px/1.6 ui-monospace, monospace;
+}
+.release-code summary { margin-inline: 14px; }
+@media (max-width: 640px) {
+  .release-layout { grid-template-columns: minmax(0, 1fr); }
+  .release-layout .version-menu { max-height: 190px; overflow-y: auto; }
+  .release-actions { width: 100%; }
+  .release-actions .btn { flex: auto; }
+}
 :is(.plugin-library, .plugin-popup, .plugin-page) fieldset { border: 0; min-width: 0; }
 :is(.plugin-library, .plugin-popup, .plugin-page) :disabled { cursor: default; opacity: .6; }
 .library-filters, .library-row, .draft-stable, .version-stable {

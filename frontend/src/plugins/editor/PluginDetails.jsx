@@ -2,8 +2,9 @@ import { useState } from "react";
 import { plugins } from "../../api.js";
 import { useSession, useTask } from "../../shared/hooks.js";
 import { useLibraryResource } from "./library.js";
+import { pluginUrl } from "../links.js";
 
-function VersionMenu({ plugin, owner, select, toggleStable }) {
+export function VersionMenu({ plugin, owner, select, toggleStable, selected = plugin.version_id }) {
   const [all, setAll] = useState(false);
   const latest = plugin.versions[0];
   const stable = plugin.versions.find((item) => item.stable);
@@ -15,7 +16,7 @@ function VersionMenu({ plugin, owner, select, toggleStable }) {
         type="button"
         className="version-choice"
         aria-label={label}
-        aria-pressed={version?.id === plugin.version_id}
+        aria-pressed={!!version && version.id === selected}
         disabled={!version}
         onClick={() => select(version)}
       >
@@ -135,6 +136,11 @@ export default function PluginDetails({ id, back, edit, activate }) {
             {plugin.version && ", выбрана v" + plugin.version}
           </small>
           {plugin.description && <p>{plugin.description}</p>}
+          {!plugin.deleted && plugin.versions.length > 0 && (
+            <a className="plugin-link" href={pluginUrl(id)} onClick={back}>
+              Страница плагина
+            </a>
+          )}
           {candidate ? (
             <>
               <p>

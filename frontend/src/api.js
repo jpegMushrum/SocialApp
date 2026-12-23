@@ -128,10 +128,19 @@ export const posts = {
   like: (id) => request("POST", `/posts/${id}/like`),
   unlike: (id) => request("DELETE", `/posts/${id}/like`),
   feed: (params = "") => request("GET", `/posts/feed?${params}`),
+  byAuthor: (username, before) => {
+    const params = new URLSearchParams({ limit: posts.pageSize });
+    if (before) params.set("before", before);
+    return request("GET", `/users/${encodeURIComponent(username)}/posts?${params}`);
+  },
+  pageSize: 20,
 };
 
 export const plugins = {
   list: () => request("GET", "/plugins"),
+  byAuthor: (username) => request("GET", `/users/${encodeURIComponent(username)}/plugins`),
+  overview: (id) => request("GET", `/plugins/${id}/overview`),
+  setLiked: (id, liked) => request(liked ? "POST" : "DELETE", `/plugins/${id}/like`),
   defaultSource: () => request("GET", "/plugins/default"),
   setDefault: (version_id) => version_id
     ? request("PUT", "/plugins/default", { version_id })
