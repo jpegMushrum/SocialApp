@@ -68,6 +68,38 @@ pub async fn by_author(db: &PgPool, user: Uuid, username: &str) -> AppResult<Vec
     .await?)
 }
 
+pub async fn search(
+    db: &PgPool,
+    viewer: Uuid,
+    term: &str,
+    handles_only: bool,
+    offset: i64,
+    limit: i64,
+) -> AppResult<Vec<PluginCard>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CARD} {RELEASES}
+         WHERE p.deleted_at IS NULL AND (
+            strpos(lower(u.username), lower($2)) > 0
+            OR (NOT $3 AND (strpos(lower(p.name), lower($2)) > 0
+                       OR strpos(lower(p.description), lower($2)) > 0)))
+         ORDER BY CASE
+            WHEN NOT $3 AND lower(p.name) = lower($2) THEN 0
+            WHEN NOT $3 AND starts_with(lower(p.name), lower($2)) THEN 1
+            WHEN NOT $3 AND strpos(lower(p.name), lower($2)) > 0 THEN 2
+            WHEN lower(u.username) = lower($2) THEN 3
+            WHEN starts_with(lower(u.username), lower($2)) THEN 4
+            ELSE 5 END, latest.created_at DESC, p.id
+         LIMIT $5 OFFSET $4"
+    ))
+    .bind(viewer)
+    .bind(term)
+    .bind(handles_only)
+    .bind(offset)
+    .bind(limit)
+    .fetch_all(db)
+    .await?)
+}
+
 pub async fn overview(db: &PgPool, user: Uuid, id: Uuid) -> AppResult<Overview> {
     sqlx::query_as(&format!(
         "SELECT {CARD}, {HISTORY}, l.version_id AS pinned_version_id {RELEASES}

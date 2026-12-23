@@ -19,7 +19,7 @@ function clearTokens() {
   localStorage.removeItem("refresh_token");
 }
 
-async function request(method, path, body = null) {
+async function request(method, path, body = null, signal) {
   const started = session;
   const multipart = body instanceof FormData;
   const payload = multipart || body === null ? body : JSON.stringify(body);
@@ -27,7 +27,7 @@ async function request(method, path, body = null) {
   function send(token) {
     const headers = multipart ? {} : { "Content-Type": "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
-    return fetch(BASE + path, { method, headers, body: payload });
+    return fetch(BASE + path, { method, headers, body: payload, signal });
   }
 
   function checkSession() {
@@ -109,6 +109,11 @@ export const auth = {
   getToken,
   isLoggedIn: () => !!getToken(),
 };
+
+export function search(q, offset, signal) {
+  const params = new URLSearchParams({ q, offset });
+  return request("GET", "/search?" + params, null, signal);
+}
 
 // ─── Users ───
 export const users = {

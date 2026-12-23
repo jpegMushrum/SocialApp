@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { plugins } from "../../api.js";
 import { useResource, useSession, useTask } from "../../shared/hooks.js";
-import { pluginUrl } from "../links.js";
+import { pluginUrl } from "../../shared/links.js";
 import { useLibraryResource } from "./library.js";
 import { VersionMenu } from "./PluginDetails.jsx";
 import { SourceTabs } from "./SourceEditor.jsx";

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { plugins } from "../../api.js";
 import { useSession, useTask } from "../../shared/hooks.js";
 import { useLibraryResource } from "./library.js";
-import { pluginUrl } from "../links.js";
+import { pluginUrl } from "../../shared/links.js";
 
 export function VersionMenu({ plugin, owner, select, toggleStable, selected = plugin.version_id }) {
   const [all, setAll] = useState(false);

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { media, posts } from "../api.js";
 import Avatar from "../shared/Avatar.jsx";
 import { Text } from "../shared/Emoji.jsx";
-import { splitPluginLinks } from "../plugins/links.js";
+import { readLink, splitAppLinks } from "../shared/links.js";
 import { useResource, useSession, useTask } from "../shared/hooks.js";
 
 function PostComposer({ onPublish }) {
@@ -100,11 +100,15 @@ function PostComposer({ onPublish }) {
 }
 
 function PostText({ text }) {
-  return splitPluginLinks(text).map((part, i) => i % 2 ? (
-    <a key={i} href={part} className="plugin-link" onClick={(event) => event.stopPropagation()}>
-      Открыть плагин ↗
-    </a>
-  ) : <Text key={i} text={part} />);
+  return splitAppLinks(text).map((part, i) => {
+    if (i % 2 === 0) return <Text key={i} text={part} />;
+    const link = readLink(new URL(part).hash);
+    return (
+      <a key={i} href={part} className="plugin-link" onClick={(event) => event.stopPropagation()}>
+        {link.page === "profile" ? "@" + link.params.username : "Открыть плагин ↗"}
+      </a>
+    );
+  });
 }
 
 function PostCard({ post, detail, onDelete, username }) {

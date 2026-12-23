@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { users, media, plugins } from "../api.js";
 import { useLibraryResource } from "../plugins/editor/library.js";
-import { pluginUrl } from "../plugins/links.js";
+import { pluginUrl, profileUrl } from "../shared/links.js";
 import { PluginFace } from "../plugins/editor/PluginCard.jsx";
 import { Feed } from "./Posts.jsx";
 import Avatar from "../shared/Avatar.jsx";
@@ -13,9 +13,12 @@ export function Profile({ username, section = "posts" }) {
   const [tab, setTab] = useState(section);
   const { user } = useSession();
   const author = username || user.username;
+  const { data: profile, error, reload } = useResource(users.profile, author);
+  if (error) return <div className="error-msg" role="alert">{error.message}</div>;
+  if (!profile) return <p role="status">Загрузка…</p>;
   return (
     <>
-      <ProfileHeader username={author} />
+      <ProfileHeader profile={profile} reload={reload} />
       <div className="profile-tabs" role="tablist" aria-label="Профиль">
         <button type="button" role="tab" aria-selected={tab === "posts"} onClick={() => setTab("posts")}>
           Посты
@@ -60,15 +63,20 @@ function ProfilePlugins({ username }) {
   );
 }
 
-function ProfileHeader({ username }) {
-  const { user, navigate, chat } = useSession();
-  const { data: profile, error, reload } = useResource(users.profile, username);
+function ProfileHeader({ profile, reload }) {
+  const { user, navigate, chat, toast } = useSession();
+  const copy = useTask();
   const follow = useTask();
   const [showKeys, setShowKeys] = useState(false);
-  if (error) return <div className="error-msg">{error.message || "Failed to load profile"}</div>;
-  if (!profile) return null;
   const mine = profile.id === user.id;
   const verified = chat.device?.verified;
+
+  function copyLink() {
+    copy.run(async () => {
+      await navigator.clipboard.writeText(profileUrl(profile.username));
+      toast("Ссылка на профиль скопирована");
+    });
+  }
 
   function toggleFollow() {
     follow.run(async () => {
@@ -85,7 +93,22 @@ function ProfileHeader({ username }) {
           <h2>
             <Text text={profile.display_name || profile.username} />
           </h2>
-          <p className="muted">@{profile.username}</p>
+          <div className="profile-handle muted">
+            @{profile.username}
+            <button
+              type="button"
+              className="view-control"
+              aria-label="Скопировать ссылку на профиль"
+              title="Скопировать ссылку на профиль"
+              disabled={copy.busy}
+              onClick={copyLink}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l2-2" />
+              </svg>
+            </button>
+          </div>
         </div>
         {mine ? (
           <div className="button-row">
@@ -120,6 +143,7 @@ function ProfileHeader({ username }) {
         )}
       </div>
       {follow.error && <div className="error-msg">{follow.error}</div>}
+      {copy.error && <div className="error-msg" role="alert">{copy.error}</div>}
       {profile.bio && (
         <p style={{ marginTop: 12 }}>
           <Text text={profile.bio} />

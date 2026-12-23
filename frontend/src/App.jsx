@@ -5,9 +5,10 @@ import AuthForm from "./auth/AuthForm.jsx";
 import { Feed, PostPage } from "./social/Posts.jsx";
 import { Profile, EditProfile, FollowList } from "./social/Profile.jsx";
 import Notifications from "./social/Notifications.jsx";
+import GlobalSearch from "./social/GlobalSearch.jsx";
 import Chats from "./chat/Chats.jsx";
 import EditorBoundary from "./plugins/editor/EditorBoundary.jsx";
-import { clearPluginLink, linkedPlugin } from "./plugins/links.js";
+import { clearLink, profileUrl, readLink } from "./shared/links.js";
 import { useConnection } from "./chat/useConnection.js";
 import DeviceBanners from "./devices/DeviceBanners.jsx";
 
@@ -31,12 +32,22 @@ const parentTab = {
 };
 const pluginPage = () => lazy(() => import("./plugins/editor/PluginPage.jsx"));
 
+function routeFromLink(previous, link) {
+  const base = previous.parent ?? previous;
+  if (!link) return base.page === "profile" ? { page: "feed", key: previous.key + 1 } : base;
+  if (link.page === "profile" && base.page === "profile" && base.params.username === link.params.username) {
+    return base;
+  }
+  return { ...link, key: previous.key + 1, parent: link.page === "plugin" ? base : null };
+}
+
 function Header({ page, navigate, logout, count }) {
   return (
     <header id="header">
       <button className="logo view-control" data-page="feed" type="button" onClick={() => navigate("feed")}>
         Diffract
       </button>
+      <GlobalSearch />
       <nav className="nav-links" aria-label="Main">
         {Object.entries(tabs).map(([key, title]) => (
           <button
@@ -120,13 +131,19 @@ export default function App() {
   const main = useRef(null);
 
   const navigate = useCallback((page, params = {}) => {
-    if (page !== "login" && page !== "register") clearPluginLink();
+    if (page === "profile") {
+      params = { ...params, username: params.username || user.username };
+      const url = profileUrl(params.username);
+      if (location.href !== url) history.pushState(null, "", url);
+    } else if (page !== "login" && page !== "register") {
+      clearLink();
+    }
     setRoute((previous) => {
       if (page === "chats" && previous.parent?.page === "chats" && !params.chatId) return previous.parent;
       const parent = page === "plugin" ? (previous.parent ?? previous) : null;
       return { page, params, key: previous.key + 1, parent };
     });
-  }, []);
+  }, [user]);
 
   const reset = useCallback(() => {
     auth.clearTokens();
@@ -143,28 +160,19 @@ export default function App() {
   const enter = useCallback((account) => {
     setUser(account);
     setRestoring(false);
-    // Keep an incoming plugin URL across login and session restoration.
-    setRoute(({ key }) => ({ page: "feed", key: key + 1 }));
+    // Keep incoming links across login and session restoration.
+    const link = readLink();
+    setRoute(({ key }) => routeFromLink({ page: "feed", key: key + 1 }, link));
   }, []);
 
   useEffect(() => {
     if (!user) return;
-    function syncPlugin() {
-      const viewId = linkedPlugin();
-      setRoute((previous) => {
-        if (!viewId) return previous.params?.viewId ? previous.parent : previous;
-        if (previous.params?.viewId === viewId) return previous;
-        return {
-          page: "plugin",
-          key: previous.key + 1,
-          params: { viewId },
-          parent: previous.parent ?? previous,
-        };
-      });
+    function syncLink() {
+      const link = readLink();
+      setRoute((previous) => routeFromLink(previous, link));
     }
-    syncPlugin();
-    window.addEventListener("hashchange", syncPlugin);
-    return () => window.removeEventListener("hashchange", syncPlugin);
+    window.addEventListener("hashchange", syncLink);
+    return () => window.removeEventListener("hashchange", syncLink);
   }, [user]);
 
   useEffect(() => {
@@ -193,7 +201,7 @@ export default function App() {
   }
 
   async function logout() {
-    clearPluginLink();
+    clearLink();
     try {
       await auth.logout();
     } catch {
@@ -203,7 +211,11 @@ export default function App() {
   }
 
   function closePlugin() {
-    clearPluginLink();
+    if (route.parent.page === "profile") {
+      history.replaceState(null, "", profileUrl(route.parent.params.username));
+    } else {
+      clearLink();
+    }
     setRoute((current) => (current === route ? route.parent : current));
   }
 

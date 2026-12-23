@@ -60,6 +60,7 @@ async fn main() {
     // Build router
     let app = Router::new()
         .route("/api/health", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/api/search", get(modules::search::search))
         .nest("/api/auth", modules::auth::router())
         .nest("/api/devices", modules::devices::router())
         .nest("/api/users", modules::users::router())

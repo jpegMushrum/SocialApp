@@ -4,6 +4,8 @@ mod repo;
 mod uniforms;
 
 pub use handlers::by_author;
+pub(crate) use models::PluginCard;
+pub(crate) use repo::search;
 
 use axum::{
     extract::DefaultBodyLimit,
