@@ -53,7 +53,7 @@ for (const mobile of [false, true]) {
   const layout = mobile ? "phone" : "desktop";
   const options = mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {};
 
-  test(`${layout}: a direct document can be run, stopped and copied independently of account trust`, async ({ app }) => {
+  test(`${layout}: a direct document can be run, stopped and copied independently of account trust`, { tag: mobile ? ["@mobile"] : [] }, async ({ app }) => {
     const [alice, bob] = await Promise.all([app.createAccount("sender"), app.createAccount("reader")]);
     const [writer, reader] = await Promise.all([app.newPage(alice), app.newPage(bob, options)]);
     const second = await secondDevice(app, bob, reader);
@@ -131,7 +131,7 @@ for (const mobile of [false, true]) {
     await expect(reader.locator(".cm-content")).toContainText("Ready");
   });
 
-  test(`${layout}: post trust follows the author across profile, feed and detail`, async ({ app }) => {
+  test(`${layout}: post trust follows the author across profile, feed and detail`, { tag: mobile ? ["@mobile"] : [] }, async ({ app }) => {
     const [alice, bob] = await Promise.all([app.createAccount("author"), app.createAccount("viewer")]);
     const [writer, reader] = await Promise.all([app.newPage(alice), app.newPage(bob, options)]);
     const token = await writer.evaluate(() => localStorage.getItem("access_token"));

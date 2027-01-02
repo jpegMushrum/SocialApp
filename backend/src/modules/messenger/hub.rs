@@ -7,12 +7,8 @@ use super::models::WsServerMessage;
 
 /// Central hub for routing WebSocket messages to connected clients.
 ///
-/// Each user can have multiple simultaneous connections (one per device).
-/// The hub tracks `(device_id, sender)` pairs so individual devices can be
-/// targeted with device-specific ciphertexts.
-///
-/// Invariant: at most ONE live entry per (user_id, device_id) pair.
-/// `register()` evicts any stale entry for the same device before inserting.
+/// Each tab has its own channel. Multiple tabs can share a device ID, so
+/// fanout enumerates distinct devices and sends the same copy to all their tabs.
 #[derive(Clone)]
 pub struct ConnectionHub {
     /// user_id → [(device_id, channel_sender)]
@@ -28,9 +24,6 @@ impl ConnectionHub {
     }
 
     /// Register a new WebSocket connection for a user's device.
-    ///
-    /// Any existing (possibly stale) entry for the same (user_id, device_id)
-    /// is removed first so the device never accumulates duplicate channels.
     pub async fn register(
         &self,
         user_id: Uuid,
@@ -39,8 +32,7 @@ impl ConnectionHub {
         let (tx, rx) = mpsc::unbounded_channel();
         let mut conns = self.connections.write().await;
         let senders = conns.entry(user_id).or_default();
-        // Evict any previous entry for this device (handles reconnects / double-connects).
-        senders.retain(|(did, _)| *did != device_id);
+        senders.retain(|(_, tx)| !tx.is_closed());
         senders.push((device_id, tx));
         rx
     }
@@ -118,5 +110,29 @@ impl ConnectionHub {
         conns
             .get(&user_id)
             .is_some_and(|senders| senders.iter().any(|(_, tx)| !tx.is_closed()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn tabs_share_one_device_without_evicting_each_other() {
+        let hub = ConnectionHub::new();
+        let user = Uuid::new_v4();
+        let device = Uuid::new_v4();
+        let mut first = hub.register(user, device).await;
+        let mut second = hub.register(user, device).await;
+        assert_eq!(hub.online_device_ids(user).await, vec![device]);
+        hub.send_to_device(user, device, WsServerMessage::TrustChanged).await;
+        assert!(first.try_recv().is_ok());
+        assert!(second.try_recv().is_ok());
+        drop(first);
+        hub.unregister(user, device).await;
+        assert_eq!(hub.online_device_ids(user).await, vec![device]);
+        drop(second);
+        hub.unregister(user, device).await;
+        assert!(!hub.is_online(user).await);
     }
 }

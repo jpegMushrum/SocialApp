@@ -31,7 +31,7 @@ async function applyCounter(page) {
 
 for (const deviceScaleFactor of [1, 2, 3]) {
   const mobile = { isMobile: true, hasTouch: true, deviceScaleFactor };
-  test(`sent counter handles tapping, holding and scrolling at DPR ${deviceScaleFactor}`, async ({ app }) => {
+  test(`sent counter handles tapping, holding and scrolling at DPR ${deviceScaleFactor}`, { tag: "@mobile" }, async ({ app }) => {
     const page = await app.newPage(await app.createAccount("tap"), {
       ...mobile, viewport: { width: 443, height: 992 },
     });
@@ -74,7 +74,7 @@ for (const deviceScaleFactor of [1, 2, 3]) {
     await tapCounter(frame, 3);
   });
 
-  test(`published post counter receives repeated taps at DPR ${deviceScaleFactor}`, async ({ app }) => {
+  test(`published post counter receives repeated taps at DPR ${deviceScaleFactor}`, { tag: "@mobile" }, async ({ app }) => {
     const page = await app.newPage(await app.createAccount("tap_post"), {
       ...mobile, viewport: { width: 390, height: 844 },
     });

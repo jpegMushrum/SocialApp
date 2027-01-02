@@ -65,7 +65,7 @@ test("clear requires confirmation and one undo restores all tabs and their histo
   await expect(code.locator(".cm-placeholder")).toBeVisible();
 });
 
-test("Back unwinds settings and library while the arrow returns directly to text", async ({ app }) => {
+test("Back unwinds settings and library while the arrow returns directly to text", { tag: "@mobile" }, async ({ app }) => {
   const page = await openLibrary(app, "steps", phone);
   const panel = page.locator(".plugin-library");
   await expect(button(page, "Close plugins")).toHaveCount(0);
@@ -104,7 +104,7 @@ test("Back unwinds settings and library while the arrow returns directly to text
 });
 
 for (const height of [410, 320]) {
-  test(`mobile tools and counter input stay usable at ${height}px`, async ({ app }) => {
+  test(`mobile tools and counter input stay usable at ${height}px`, { tag: "@mobile" }, async ({ app }) => {
     const page = await openLibrary(app, "smalltools", phone);
     await page.keyboard.insertText("edited");
     await page.evaluate((height) => {

@@ -42,7 +42,7 @@ async function savedPage(app, name, options = portrait) {
   return page;
 }
 
-test("phone preview opens above compact code and stays live across tabs and resizing", async ({ app }) => {
+test("phone preview opens above compact code and stays live across tabs and resizing", { tag: "@mobile" }, async ({ app }) => {
   const page = await savedPage(app, "compact");
   await openSheet(page);
   const code = page.locator(".cm-content");
@@ -127,11 +127,11 @@ async function checkKeyboardViewport(page, top) {
   await expect(last).toHaveText("// lastxxx");
 }
 
-test("the keyboard can shrink and pan the chat viewport without hiding the last JS line", async ({ app }) => {
+test("the keyboard can shrink and pan the chat viewport without hiding the last JS line", { tag: "@mobile" }, async ({ app }) => {
   await checkKeyboardViewport(await savedPage(app, "keyboard"), 120);
 });
 
-test("the last JS line in a post stays above the keyboard even in an empty feed", async ({ app }) => {
+test("the last JS line in a post stays above the keyboard even in an empty feed", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("postkeys"), portrait);
   await checkKeyboardViewport(page, 0);
 });
@@ -192,7 +192,7 @@ async function expectRainbowText(frame) {
   }).toBe(true);
 }
 
-test("rainbow preview starts at the displayed width and survives density changes", async ({ app }) => {
+test("rainbow preview starts at the displayed width and survives density changes", { tag: "@mobile" }, async ({ app }) => {
   const page = await savedPage(app, "rainbow", { ...portrait, deviceScaleFactor: 2 });
   await composer(page).fill("asd");
   await composer(page).press("ControlOrMeta+a");
@@ -222,7 +222,7 @@ test("rainbow preview starts at the displayed width and survives density changes
 });
 
 for (const deviceScaleFactor of [1, 2, 3]) {
-  test(`phone counter fits above settings and responds in preview at DPR ${deviceScaleFactor}`, async ({ app }) => {
+  test(`phone counter fits above settings and responds in preview at DPR ${deviceScaleFactor}`, { tag: "@mobile" }, async ({ app }) => {
     const page = await savedPage(app, "counter", { ...portrait, deviceScaleFactor });
     await openSheet(page);
     await button(page, "Added").tap();
@@ -245,7 +245,7 @@ for (const deviceScaleFactor of [1, 2, 3]) {
   });
 }
 
-test("phone editor keeps selection, history and the quick draft through rotation and Back", async ({ app }) => {
+test("phone editor keeps selection, history and the quick draft through rotation and Back", { tag: "@mobile" }, async ({ app }) => {
   const page = await savedPage(app, "rotate", narrow);
   await composer(page).fill("original");
   await composer(page).press("ControlOrMeta+a");
@@ -306,7 +306,7 @@ async function insertEditorEmoji(page) {
   return symbol;
 }
 
-test("phone Saved Messages replaces the initial selection with emoji and supports undo", async ({ app }) => {
+test("phone Saved Messages replaces the initial selection with emoji and supports undo", { tag: "@mobile" }, async ({ app }) => {
   const page = await savedPage(app, "savedemoji");
   await composer(page).fill("original");
   await composer(page).press("ControlOrMeta+a");
@@ -328,7 +328,7 @@ test("phone Saved Messages replaces the initial selection with emoji and support
   await expect(messages(page)).toHaveCount(0);
 });
 
-test("phone post tools insert emoji and format escaped text without publication", async ({ app }) => {
+test("phone post tools insert emoji and format escaped text without publication", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("quickpost"), narrow);
   const field = page.getByRole("textbox", { name: "Write a post" });
   await field.fill("<test>");
@@ -352,7 +352,7 @@ test("phone post tools insert emoji and format escaped text without publication"
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
-test("phone Back dismisses suggestions before leaving code with a pasted multiline draft", async ({ app }) => {
+test("phone Back dismisses suggestions before leaving code with a pasted multiline draft", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("mobilecode"), narrow);
   const field = page.getByRole("textbox", { name: "Write a post" });
   await field.focus();
@@ -410,7 +410,7 @@ test("desktop library fills the right side of the chat without covering messages
   await expect(messages(page)).toHaveCount(0);
 });
 
-test("switching from desktop to phone keeps the draft on Back", async ({ app }) => {
+test("switching from desktop to phone keeps the draft on Back", { tag: "@mobile" }, async ({ app }) => {
   const page = await savedPage(app, "resize", { viewport: { width: 1280, height: 800 } });
   await openEditorLibrary(page);
   const code = page.locator(".cm-content");

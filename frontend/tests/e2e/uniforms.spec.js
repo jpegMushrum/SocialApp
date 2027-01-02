@@ -84,7 +84,7 @@ async function write(page, language, code) {
   await page.keyboard.insertText(code);
 }
 
-test("authors rename parameters across tabs, get completions and see undeclared fields", async ({ app }) => {
+test("authors rename parameters across tabs, get completions and see undeclared fields", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("rename"), {
     viewport: { width: 390, height: 844 },
   });
@@ -116,7 +116,7 @@ test("authors rename parameters across tabs, get completions and see undeclared 
   await expect(page.locator(".uniform-row")).toHaveCount(0);
 });
 
-test("a released scheme works on another device with two texts, unrestricted numbers, slider and Enum", async ({
+test("a released scheme works on another device with two texts, unrestricted numbers, slider and Enum", { tag: "@mobile" }, async ({
   app,
 }) => {
   const account = await app.createAccount("fields");

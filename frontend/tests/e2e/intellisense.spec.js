@@ -29,7 +29,7 @@ async function suggest(page, code, label) {
 
 for (const narrow of [false, true]) {
   const surface = narrow ? "narrow saved messages" : "desktop feed";
-  test(`reselecting JavaScript after using the preview restores typing in ${surface}`, async ({ app }) => {
+  test(`reselecting JavaScript after using the preview restores typing in ${surface}`, { tag: narrow ? ["@mobile"] : [] }, async ({ app }) => {
     const page = await app.newPage(await app.createAccount("jsfocus"), {
       viewport: narrow ? { width: 390, height: 800 } : { width: 1366, height: 800 },
       isMobile: narrow,

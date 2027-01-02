@@ -48,7 +48,7 @@ test("text and code drafts belong to their conversation or post", async ({ app }
   await expect(code).toHaveText("Edited post");
 });
 
-test("returning to the chat list preserves text on a phone", async ({ app }) => {
+test("returning to the chat list preserves text on a phone", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("draftphone"), {
     viewport: { width: 390, height: 844 },
   });

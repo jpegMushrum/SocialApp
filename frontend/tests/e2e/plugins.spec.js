@@ -185,7 +185,7 @@ test("saving a composed counter as a template preserves independent nested conte
   await expect(buttons.locator("b")).toHaveText(["1", "1"]);
 });
 
-test("plugin background follows the bubble unless the document specifies a color", async ({ app }) => {
+test("plugin background follows the bubble unless the document specifies a color", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("surface"), {
     viewport: { width: 390, height: 800 },
   });
@@ -211,7 +211,7 @@ test("plugin background follows the bubble unless the document specifies a color
   }
 });
 
-test("message frames fit their content and only scroll when requested", async ({ app }) => {
+test("message frames fit their content and only scroll when requested", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("frames"), {
     viewport: { width: 494, height: 800 },
   });
@@ -241,7 +241,7 @@ test("message frames fit their content and only scroll when requested", async ({
   })).toBe(40);
 });
 
-test("source tabs, sandbox boundaries and literal text in a narrow viewport", async ({ app }) => {
+test("source tabs, sandbox boundaries and literal text in a narrow viewport", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("source"), {
     viewport: { width: 390, height: 844 },
   });
@@ -330,7 +330,7 @@ test("send checks all three tabs without running the draft or opening preview", 
   await expect(output(page).locator("b")).toHaveText("Готово");
 });
 
-test("runtime errors stop only the affected message and restart from its original source", async ({ app }) => {
+test("runtime errors stop only the affected message and restart from its original source", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("restart"), {
     viewport: { width: 390, height: 800 },
   });
@@ -441,7 +441,7 @@ test("a failing script leaves the previous interactive preview running", async (
   await expect(page.locator(".document-preview iframe")).toHaveCount(1);
 });
 
-test("the sticker page previews edits independently and returns to the message on a narrow screen", async ({
+test("the sticker page previews edits independently and returns to the message on a narrow screen", { tag: "@mobile" }, async ({
   app,
 }) => {
   const page = await app.newPage(await app.createAccount("sticker"), {

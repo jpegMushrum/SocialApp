@@ -33,7 +33,13 @@ export function mergeMessages(history, live, removed = new Set()) {
     if (msg.content === LOCKED && byId.has(msg.id)) continue;
     byId.set(msg.id, msg);
   }
-  return [...byId.values()].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  // PostgreSQL retains microseconds. Date.parse alone collapses distinct rows.
+  return [...byId.values()].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)
+    || micros(a.created_at) - micros(b.created_at) || a.id.localeCompare(b.id));
+}
+
+function micros(timestamp) {
+  return Number((timestamp.match(/\.(\d+)/)?.[1] || "").padEnd(6, "0").slice(0, 6));
 }
 
 export function messageStore(device, keys, send, signal) {
@@ -49,15 +55,23 @@ export function messageStore(device, keys, send, signal) {
     return bundles;
   }
 
-  async function history(chat) {
+  async function historyPage(chat, before) {
     if (!device.plain) await getBundles(chat);
     const ids = [...new Set([device.historyId, device.id].filter(Boolean))];
     if (device.plain) ids.push(null);
-    const pages = await Promise.all(ids.map((id) => messenger.getMessages(chat.id, id)));
-    const snapshot = device.plain ? null : await keys.loadHistorySnapshot();
+    const params = { limit: 50, ...before };
+    const pages = await Promise.all(ids.map((id) => messenger.getMessages(chat.id, id, params)));
+    // Archived entries and live events must never shift the database cursor.
+    const last = pages[0].length === params.limit && pages[0].at(-1);
+    const cursor = last ? { before: last.created_at, before_id: last.id } : null;
+    const snapshot = device.plain || before ? null : await keys.loadHistorySnapshot();
     const archived = snapshot?.chats?.[chat.id] ?? [];
     const messages = await Promise.all(pages.flatMap((page) => page.reverse().map(entry => decodeMessage(entry, keys))));
-    return mergeMessages(archived, messages);
+    return { entries: mergeMessages(archived, messages), cursor };
+  }
+
+  async function history(chat) {
+    return (await historyPage(chat)).entries;
   }
 
   async function publish(chat, content, type) {
@@ -76,7 +90,7 @@ export function messageStore(device, keys, send, signal) {
         throw new Error(t("Cannot send: encryption keys not loaded. Try reopening the chat."));
       msg.device_ciphertexts = await keys.encryptForDevices(content, bundles);
     }
-    return send(msg);
+    return send(msg, content);
   }
 
   function observe(message) {
@@ -86,7 +100,7 @@ export function messageStore(device, keys, send, signal) {
     }
   }
 
-  return { history, publish, observe, invalidate: () => cache.clear() };
+  return { history, historyPage, publish, observe, invalidate: () => cache.clear() };
 }
 
 export async function shareHistory(userId, client, recipientId) {

@@ -1,4 +1,11 @@
 export default {
+  "Cannot queue message. Check browser storage.": "Не удалось сохранить сообщение. Проверьте хранилище браузера.",
+  "Load older messages": "Загрузить предыдущие сообщения",
+  "Waiting for connection…": "Ожидает подключения…",
+  "Reconnecting…": "Переподключение…",
+  "Delivery not confirmed": "Отправка не подтверждена",
+  "Sent": "Отправлено",
+  "Read": "Прочитано",
   "Feed": "Лента",
   "Chats": "Чаты",
   "Notifications": "Уведомления",

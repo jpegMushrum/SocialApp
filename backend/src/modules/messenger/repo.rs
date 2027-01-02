@@ -159,65 +159,53 @@ impl MessengerRepo {
         Ok(())
     }
 
+    /// None means this request has already committed, possibly on another socket.
     pub async fn store_message(
         pool: &PgPool,
         chat_id: Uuid,
         sender_id: Uuid,
-        encrypted_content: &str,
-        nonce: &str,
+        sender_device_id: Option<Uuid>,
+        request_id: Option<Uuid>,
         message_type: &str,
+        payload: &MessagePayload,
         media_ids: &[Uuid],
-    ) -> AppResult<MessageRow> {
+    ) -> AppResult<Option<MessageRow>> {
         let mut tx = pool.begin().await?;
-        let message = sqlx::query_as::<_, MessageRow>(
-            r#"
-            INSERT INTO messages (chat_id, sender_id, encrypted_content, nonce, message_type)
-            VALUES ($1, $2, $3, $4, $5)
-            RETURNING *
-            "#,
-        )
-        .bind(chat_id)
-        .bind(sender_id)
-        .bind(encrypted_content)
-        .bind(nonce)
-        .bind(message_type)
-        .fetch_one(&mut *tx)
-        .await?;
-        links::message(&mut tx, sender_id, message.id, chat_id, media_ids).await?;
-        Self::notify_recipient(&mut tx, &message).await?;
-        tx.commit().await?;
-        Ok(message)
-    }
+        if let Some(request_id) = request_id {
+            let receipt = sqlx::query(
+                "INSERT INTO message_receipts (chat_id, sender_id, request_id)
+                 VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+            )
+            .bind(chat_id)
+            .bind(sender_id)
+            .bind(request_id)
+            .execute(&mut *tx)
+            .await?;
+            if receipt.rows_affected() == 0 {
+                tx.commit().await?;
+                return Ok(None);
+            }
+        }
 
-    /// Store a message with per-device ciphertexts in a single transaction.
-    /// The `messages` row uses placeholder values; real ciphertexts live in
-    /// `message_device_ciphertexts`.
-    pub async fn store_message_e2ee(
-        pool: &PgPool,
-        chat_id: Uuid,
-        sender_id: Uuid,
-        sender_device_id: Uuid,
-        message_type: &str,
-        device_ciphertexts: &[DeviceCiphertext],
-        media_ids: &[Uuid],
-    ) -> AppResult<MessageRow> {
-        let mut tx = pool.begin().await?;
-
+        let (content, nonce, copies): (&str, &str, &[DeviceCiphertext]) = match payload {
+            MessagePayload::Plain { encrypted_content, nonce } => (encrypted_content, nonce, &[]),
+            MessagePayload::PerDevice { device_ciphertexts } => ("e2ee", "", device_ciphertexts),
+        };
         let msg = sqlx::query_as::<_, MessageRow>(
-            r#"
-            INSERT INTO messages (chat_id, sender_id, sender_device_id, message_type)
-            VALUES ($1, $2, $3, $4)
-            RETURNING *
-            "#,
+            "INSERT INTO messages
+                (chat_id, sender_id, sender_device_id, message_type, encrypted_content, nonce)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *",
         )
         .bind(chat_id)
         .bind(sender_id)
         .bind(sender_device_id)
         .bind(message_type)
+        .bind(content)
+        .bind(nonce)
         .fetch_one(&mut *tx)
         .await?;
 
-        for dc in device_ciphertexts {
+        for dc in copies {
             sqlx::query(
                 r#"
                 INSERT INTO message_device_ciphertexts (message_id, device_id, encrypted_content, nonce)
@@ -236,62 +224,37 @@ impl MessengerRepo {
         links::message(&mut tx, sender_id, msg.id, chat_id, media_ids).await?;
         Self::notify_recipient(&mut tx, &msg).await?;
         tx.commit().await?;
-        Ok(msg)
+        Ok(Some(msg))
     }
 
-    /// Fetch message history, attaching the device-specific ciphertext when `device_id`
-    /// is supplied.
     pub async fn get_messages(
         pool: &PgPool,
         chat_id: Uuid,
-        device_id: Option<Uuid>,
-        before: Option<DateTime<Utc>>,
-        limit: i64,
-    ) -> AppResult<Vec<MessageRow>> {
-        let before = before.unwrap_or_else(Utc::now);
-        match device_id {
-            Some(did) => {
-                sqlx::query_as::<_, MessageRow>(
-                    r#"
-                    SELECT
-                        m.id, m.chat_id, m.sender_id, m.sender_device_id, m.message_type, m.created_at,
-                        COALESCE(mdc.encrypted_content, m.encrypted_content) AS encrypted_content,
-                        COALESCE(mdc.nonce, m.nonce) AS nonce
-                    FROM messages m
-                    LEFT JOIN message_device_ciphertexts mdc
-                        ON mdc.message_id = m.id AND mdc.device_id = $4
-                    WHERE m.chat_id = $1 AND m.created_at < $2
-                    ORDER BY m.created_at DESC
-                    LIMIT $3
-                    "#,
-                )
-                .bind(chat_id)
-                .bind(before)
-                .bind(limit)
-                .bind(did)
-                .fetch_all(pool)
-                .await
-                .map_err(Into::into)
-            }
-            None => {
-                sqlx::query_as::<_, MessageRow>(
-                    r#"
-                    SELECT id, chat_id, sender_id, sender_device_id, encrypted_content,
-                           nonce, message_type, created_at
-                    FROM messages
-                    WHERE chat_id = $1 AND created_at < $2
-                    ORDER BY created_at DESC
-                    LIMIT $3
-                    "#,
-                )
-                .bind(chat_id)
-                .bind(before)
-                .bind(limit)
-                .fetch_all(pool)
-                .await
-                .map_err(Into::into)
-            }
-        }
+        query: &MessagesQuery,
+    ) -> AppResult<Vec<MessageResponse>> {
+        sqlx::query_as::<_, MessageResponse>(
+            r#"
+            SELECT m.id, m.chat_id, m.sender_id, m.sender_device_id, m.message_type,
+                   m.created_at, u.username AS sender_username,
+                   COALESCE(dc.encrypted_content, m.encrypted_content) AS encrypted_content,
+                   COALESCE(dc.nonce, m.nonce) AS nonce
+            FROM messages m
+            JOIN users u ON u.id = m.sender_id
+            LEFT JOIN message_device_ciphertexts dc
+                ON dc.message_id = m.id AND dc.device_id = $4
+            WHERE m.chat_id = $1 AND (m.created_at, m.id) < ($2, $3)
+            ORDER BY m.created_at DESC, m.id DESC
+            LIMIT $5
+            "#,
+        )
+        .bind(chat_id)
+        .bind(query.before.unwrap_or_else(Utc::now))
+        .bind(query.before_id.unwrap_or_else(Uuid::nil))
+        .bind(query.device_id)
+        .bind(query.limit())
+        .fetch_all(pool)
+        .await
+        .map_err(Into::into)
     }
 
     pub async fn update_last_read(
@@ -386,7 +349,7 @@ impl MessengerRepo {
                 LEFT JOIN message_device_ciphertexts mdc
                     ON mdc.message_id = m.id AND mdc.device_id = $2
                 WHERE m.chat_id = $1
-                ORDER BY m.created_at DESC
+                ORDER BY m.created_at DESC, m.id DESC
                 LIMIT 1
                 "#,
             )
@@ -397,7 +360,7 @@ impl MessengerRepo {
             None => sqlx::query_as::<_, MessageRow>(
                 "SELECT id, chat_id, sender_id, sender_device_id, encrypted_content, \
                  nonce, message_type, created_at \
-                 FROM messages WHERE chat_id = $1 ORDER BY created_at DESC LIMIT 1",
+                 FROM messages WHERE chat_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1",
             )
             .bind(chat_id)
             .fetch_optional(pool)

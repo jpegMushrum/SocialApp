@@ -22,7 +22,7 @@ async function expectDraft(field, expected) {
 for (const mobile of [false, true]) {
   for (const chat of [false, true]) {
     const submit = chat ? "Send" : "Post";
-    test(`${mobile ? "phone" : "desktop"} quick ${submit} uses the current caret and selection for emoji`, async ({ app }) => {
+    test(`${mobile ? "phone" : "desktop"} quick ${submit} uses the current caret and selection for emoji`, { tag: mobile ? ["@mobile"] : [] }, async ({ app }) => {
       const page = await app.newPage(await app.createAccount("quickemoji"), mobile ? phone : {});
       const activate = (control) => mobile ? control.tap() : control.click();
       if (chat) await saved(page);
@@ -89,7 +89,7 @@ async function enterEditor(page, selected) {
   else await expect(panel(page)).toBeHidden();
 }
 
-test("the library choice follows the account across composers and reloads on one device", async ({ app }) => {
+test("the library choice follows the account across composers and reloads on one device", { tag: "@mobile" }, async ({ app }) => {
   const account = await app.createAccount("panel");
   const page = await app.newPage(account);
   await enterEditor(page);
@@ -118,7 +118,7 @@ test("the library choice follows the account across composers and reloads on one
   await enterEditor(page, "Emoji");
 });
 
-test("Preview and Apply hide the panel only until the next editor session", async ({ app }) => {
+test("Preview and Apply hide the panel only until the next editor session", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("panelhide"), phone);
   await page.locator("#post-content").fill("draft");
   await enterEditor(page);

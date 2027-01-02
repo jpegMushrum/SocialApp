@@ -21,7 +21,7 @@ async function accept(page, expected) {
 }
 
 for (const [surface, width] of [["chat", 443], ["feed", 360], ["chat", 1280]]) {
-  test(`validation stays below the last line without shifting the ${surface} editor at ${width}px`, async ({ app }) => {
+  test(`validation stays below the last line without shifting the ${surface} editor at ${width}px`, { tag: width < 700 ? ["@mobile"] : [] }, async ({ app }) => {
     const page = await app.newPage(await app.createAccount("diagnostic"), {
       viewport: { width, height: 800 }, isMobile: width < 700, hasTouch: true,
     });
@@ -87,7 +87,7 @@ test("Chats preloads the editor once without mounting it", async ({ app }) => {
   expect(await loads()).toBe(1);
 });
 
-test("clearing a message empties all tabs and keeps the editor ready for input", async ({ app }) => {
+test("clearing a message empties all tabs and keeps the editor ready for input", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("clear"), { viewport: { width: 320, height: 760 } });
   await showChats(page);
   await openChat(page, "Saved Messages");

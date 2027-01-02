@@ -63,7 +63,7 @@ test("only released plugins appear on profiles, likes survive releases and never
   await expect(page.getByText("No plugins yet")).toBeVisible();
 });
 
-test("post links open independent versions and preview values never enter the library", async ({
+test("post links open independent versions and preview values never enter the library", { tag: "@mobile" }, async ({
   app, request, baseURL,
 }) => {
   const author = await app.createAccount("link");

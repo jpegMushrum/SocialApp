@@ -105,35 +105,7 @@ pub async fn get_messages(
         return Err(AppError::Forbidden);
     }
 
-    let messages = MessengerRepo::get_messages(
-        &state.db,
-        chat_id,
-        query.device_id,
-        query.before,
-        query.limit(),
-    )
-    .await?;
-
-    let mut responses = Vec::with_capacity(messages.len());
-    for msg in messages {
-        let sender = sqlx::query_as::<_, UserRow>("SELECT * FROM users WHERE id = $1")
-            .bind(msg.sender_id)
-            .fetch_one(&state.db)
-            .await?;
-
-        responses.push(MessageResponse {
-            id: msg.id,
-            chat_id: msg.chat_id,
-            sender_id: msg.sender_id,
-            sender_device_id: msg.sender_device_id,
-            sender_username: sender.username,
-            encrypted_content: msg.encrypted_content,
-            nonce: msg.nonce,
-            message_type: msg.message_type,
-            created_at: msg.created_at,
-        });
-    }
-    Ok(Json(responses))
+    Ok(Json(MessengerRepo::get_messages(&state.db, chat_id, &query).await?))
 }
 
 // ─── Helpers ───

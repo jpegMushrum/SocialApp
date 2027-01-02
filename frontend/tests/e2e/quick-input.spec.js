@@ -88,7 +88,7 @@ async function saved(page) {
   await openChat(page, "Saved Messages");
 }
 
-test("profile selects a single string template for Enter, editing and reset", async ({ app, request }) => {
+test("profile selects a single string template for Enter, editing and reset", { tag: "@mobile" }, async ({ app, request }) => {
   const account = await app.createAccount("style");
   const api = await pluginApi(request, account);
   const note = await release(api, "Заметка");

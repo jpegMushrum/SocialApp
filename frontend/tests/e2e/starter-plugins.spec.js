@@ -163,7 +163,7 @@ test("selected markup and combined effects survive editing, preview, sending and
   }
 });
 
-test("quick effects preserve line breaks and emoji clusters on a narrow screen", async ({ app, request }) => {
+test("quick effects preserve line breaks and emoji clusters on a narrow screen", { tag: "@mobile" }, async ({ app, request }) => {
   const account = await app.createAccount("glyphs");
   const api = await pluginApi(request, account);
   const library = await api("GET");

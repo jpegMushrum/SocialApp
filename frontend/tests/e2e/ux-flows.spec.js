@@ -16,7 +16,7 @@ async function expectAnchored(page) {
 
 for (const chat of [true, false]) {
   const target = chat ? "messages" : "posts";
-  test(`emoji popup stays anchored when resizing quick ${target}`, async ({ app }) => {
+  test(`emoji popup stays anchored when resizing quick ${target}`, { tag: chat ? ["@mobile"] : [] }, async ({ app }) => {
     const page = await app.newPage(await app.createAccount("popup"), chat ? phone : {});
     if (chat) {
       await createDirectChat(page, await app.createAccount("peer"));
@@ -31,7 +31,7 @@ for (const chat of [true, false]) {
 
   for (const mobile of [true, false]) {
     const device = mobile ? "phone" : "desktop";
-    test(`${device} ${target} preserve selection across library tabs and insert emoji repeatedly`, async ({ app }) => {
+    test(`${device} ${target} preserve selection across library tabs and insert emoji repeatedly`, { tag: mobile ? ["@mobile"] : [] }, async ({ app }) => {
       const options = mobile ? phone : { viewport: { width: 1440, height: 900 } };
       const page = await app.newPage(await app.createAccount("emojiux"), options);
       const activate = (control) => mobile ? control.tap() : control.click();
@@ -106,7 +106,7 @@ for (const chat of [true, false]) {
   }
 }
 
-test("a first emoji keeps focus and diagnostics fit above the phone keyboard", async ({ app }) => {
+test("a first emoji keeps focus and diagnostics fit above the phone keyboard", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("emojiempty"), phone);
   await button(page, "Profile").tap();
   await page.locator(".profile-settings summary").tap();
@@ -153,7 +153,7 @@ test("Escape and outside clicks close emoji. Escape closes New Chat without leav
   await expect(page.locator(".plugin-library")).toBeVisible();
 });
 
-test("switching locale preserves drafts and lays out a narrow profile", async ({ app }) => {
+test("switching locale preserves drafts and lays out a narrow profile", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("profile"), {
     ...phone, viewport: { width: 320, height: 760 },
   });

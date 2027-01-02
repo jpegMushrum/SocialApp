@@ -87,8 +87,7 @@ async fn handle_socket(
 
     tracing::info!("WS connected: {username} / connection {connection_id}");
 
-    // A reconnect can replace this device in the hub while a write is in flight.
-    // Keep acknowledgements on the originating socket even in that case.
+    // Multiple tabs can share a device. Reply only on the originating socket.
     let (replies, mut reply_rx) = mpsc::unbounded_channel();
     let mut send_task = tokio::spawn(async move {
         loop {
@@ -195,74 +194,55 @@ async fn handle_client_message(
                 return;
             }
 
-            let msg_type = message_type.as_deref().unwrap_or("text");
-
-            let (sender_device_id, device_ciphertexts) = match (payload, sender_device_id) {
-                (MessagePayload::Plain { encrypted_content, nonce }, _) if state.config.plain_web_chat => {
-                    let stored = match MessengerRepo::store_message(
-                        &state.db, chat_id, sender_id, &encrypted_content, &nonce, msg_type, &media_ids,
-                    )
-                    .await
-                    {
-                        Ok(message) => message,
-                        Err(e) => {
-                            tracing::error!("Failed to store message: {e}");
-                            reply(Some("Message could not be saved")).await;
-                            return;
-                        }
-                    };
-                    reply(None).await;
-                    let member_ids = chat_member_ids(state, chat_id).await;
-                    hub.send_to_users(
-                        &member_ids,
-                        WsServerMessage::NewMessage {
-                            id: stored.id,
-                            chat_id,
-                            sender_id,
-                            sender_device_id: None,
-                            sender_username: sender_username.to_string(),
-                            sender_identity_key: None,
-                            encrypted_content: stored.encrypted_content,
-                            nonce: stored.nonce,
-                            message_type: stored.message_type,
-                            created_at: stored.created_at,
-                        },
-                    )
-                    .await;
-                    return;
-                }
-                (MessagePayload::PerDevice { device_ciphertexts }, Some(device_id))
-                    if !state.config.plain_web_chat =>
-                {
-                    (device_id, device_ciphertexts)
-                }
+            let device = match (&payload, sender_device_id) {
+                (MessagePayload::Plain { .. }, _) if state.config.plain_web_chat => None,
+                (MessagePayload::PerDevice { .. }, Some(id)) if !state.config.plain_web_chat => Some(id),
                 _ => {
                     reply(Some("Message format does not match the browser chat mode")).await;
                     return;
                 }
             };
-
-            let stored = match MessengerRepo::store_message_e2ee(
-                &state.db,
-                chat_id,
-                sender_id,
-                sender_device_id,
-                msg_type,
-                &device_ciphertexts,
-                &media_ids,
-            )
-            .await
-            {
-                Ok(m) => m,
+            let result = MessengerRepo::store_message(
+                &state.db, chat_id, sender_id, device, request_id,
+                message_type.as_deref().unwrap_or("text"), &payload, &media_ids,
+            ).await;
+            let stored = match result {
+                Ok(message) => {
+                    reply(None).await;
+                    let Some(message) = message else { return };
+                    message
+                }
                 Err(e) => {
                     tracing::error!("Failed to store message: {e}");
                     reply(Some("Message could not be saved")).await;
                     return;
                 }
             };
-
-            reply(None).await;
             let member_ids = chat_member_ids(state, chat_id).await;
+            let (MessagePayload::PerDevice { device_ciphertexts }, Some(sender_device_id)) =
+                (payload, device)
+            else {
+                for member in member_ids {
+                    hub.send_to_user(
+                        member,
+                        WsServerMessage::NewMessage {
+                            id: stored.id,
+                            request_id: request_id.filter(|_| member == sender_id),
+                            chat_id,
+                            sender_id,
+                            sender_device_id: None,
+                            sender_username: sender_username.to_string(),
+                            sender_identity_key: None,
+                            encrypted_content: stored.encrypted_content.clone(),
+                            nonce: stored.nonce.clone(),
+                            message_type: stored.message_type.clone(),
+                            created_at: stored.created_at,
+                        },
+                    )
+                    .await;
+                }
+                return;
+            };
 
             // Fetch the sender's identity key once so every recipient can
             // (re-)derive the shared session key without an extra REST call.
@@ -293,6 +273,7 @@ async fn handle_client_message(
                         online_device_id,
                         WsServerMessage::NewMessage {
                             id: stored.id,
+                            request_id: request_id.filter(|_| member_id == sender_id),
                             chat_id,
                             sender_id,
                             sender_device_id: Some(sender_device_id),

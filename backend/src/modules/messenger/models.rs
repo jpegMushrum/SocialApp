@@ -74,6 +74,8 @@ pub enum WsServerMessage {
     /// Incoming message for this specific device.
     NewMessage {
         id: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        request_id: Option<Uuid>,
         chat_id: Uuid,
         sender_id: Uuid,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -164,7 +166,7 @@ pub struct ChatMember {
     pub last_read_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Clone, sqlx::FromRow)]
 pub struct MessageResponse {
     pub id: Uuid,
     pub chat_id: Uuid,
@@ -180,6 +182,7 @@ pub struct MessageResponse {
 #[derive(Debug, Deserialize)]
 pub struct MessagesQuery {
     pub before: Option<DateTime<Utc>>,
+    pub before_id: Option<Uuid>,
     pub limit: Option<i64>,
     /// Device ID — used to pick the device-specific ciphertext from the DB.
     pub device_id: Option<Uuid>,

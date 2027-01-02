@@ -56,7 +56,7 @@ test("search respects release boundaries and matches names literally across acco
   }
 });
 
-test("global search opens people by display name, handles paging and preserves drafts on Escape", async ({ app }) => {
+test("global search opens people by display name, handles paging and preserves drafts on Escape", { tag: "@mobile" }, async ({ app }) => {
   const account = await app.createAccount("display");
   const page = await app.newPage(account, { viewport: { width: 360, height: 760 } });
   await button(page, "Profile").click();

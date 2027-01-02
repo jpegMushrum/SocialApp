@@ -32,7 +32,7 @@ async function mount(page, language, unisolated = false) {
   await page.addScriptTag({ content: outputFiles.find(file => file.path.endsWith(".js")).text });
 }
 
-test("Russian cookie warning and explicit consent fit a narrow screen", async ({ page }) => {
+test("Russian cookie warning and explicit consent fit a narrow screen", { tag: "@mobile" }, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await mount(page, "ru", true);
   const prompt = page.locator(".network-prompt");
@@ -45,7 +45,7 @@ test("Russian cookie warning and explicit consent fit a narrow screen", async ({
 });
 
 for (const width of [320, 1280]) {
-  test(`Manual DNS and network controls at ${width}px`, async ({ page }) => {
+  test(`Manual DNS and network controls at ${width}px`, { tag: width < 700 ? ["@mobile"] : [] }, async ({ page }) => {
     const ru = width === 320;
     await page.setViewportSize({ width, height: 680 });
     const queries = [];

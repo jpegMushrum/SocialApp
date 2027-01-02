@@ -299,7 +299,7 @@ test("file card keeps the original title and downloads the original bytes", asyn
   expect(await readFile(await download.path())).toEqual(file.buffer);
 });
 
-test("a narrow viewport keeps the composer, media and lightbox controls inside the viewport", async ({ app }) => {
+test("a narrow viewport keeps the composer, media and lightbox controls inside the viewport", { tag: "@mobile" }, async ({ app }) => {
   const { sender, viewer } = await openPair(
     app,
     async (page) => [{ _type: "media", ...(await imageAsset(page, "mobile.png", "#a24a4a", 160, 90)) }],

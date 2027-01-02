@@ -74,7 +74,7 @@ test("a combined snapshot gives readers an inert preview and a fresh instance on
   await expectStaticPreview();
 });
 
-test("phone previews block inline handlers and external resources, holding Run opens the menu", async ({ app }) => {
+test("phone previews block inline handlers and external resources, holding Run opens the menu", { tag: "@mobile" }, async ({ app }) => {
   const author = await app.createAccount("markup");
   const writer = await app.newPage(author);
   const token = await writer.evaluate(() => localStorage.getItem("access_token"));
@@ -154,7 +154,7 @@ test("source edits survive a failed publish and a runtime failure can be restart
 });
 
 for (const mobile of [false, true]) {
-  test(`${mobile ? "phone" : "desktop"} quick post applies the default plugin automatically and keeps Unicode boundaries`, async ({ app }) => {
+  test(`${mobile ? "phone" : "desktop"} quick post applies the default plugin automatically and keeps Unicode boundaries`, { tag: mobile ? ["@mobile"] : [] }, async ({ app }) => {
     const options = mobile ? { viewport: { width: 360, height: 760 }, isMobile: true, hasTouch: true } : {};
     const page = await app.newPage(await app.createAccount("post_quick"), options);
     const text = "a".repeat(179) + "🌐!";

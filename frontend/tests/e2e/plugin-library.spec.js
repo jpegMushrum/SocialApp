@@ -389,7 +389,7 @@ test("one grid opens settings on click and keeps actions in an accessible contex
   expect((await owner("GET", "/" + id)).version).toBe(1);
 });
 
-test("long press opens card actions without applying the plugin in the bottom sheet", async ({
+test("long press opens card actions without applying the plugin in the bottom sheet", { tag: "@mobile" }, async ({
   app,
   request,
 }) => {
@@ -413,7 +413,7 @@ test("long press opens card actions without applying the plugin in the bottom sh
   await expect(button(page, "Apply")).toBeVisible();
 });
 
-test("draft editing, stability and manual upgrades sync between devices without changing sent code", async ({
+test("draft editing, stability and manual upgrades sync between devices without changing sent code", { tag: "@mobile" }, async ({
   app,
 }) => {
   const account = await app.createAccount("library");

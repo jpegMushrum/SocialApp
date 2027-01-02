@@ -12,10 +12,17 @@ function reducer(state, event) {
       // Only merge events received during this GET. Reusing the previous snapshot
       // can bring back messages deleted while this device was offline.
       return initial();
+    case "older":
+      if (!state.cursor || state.loadingMore) return state;
+      return { ...state, loadingMore: true, olderError: false };
+    case "olderFailed":
+      return { ...state, loadingMore: false, olderError: true, removed: new Set() };
     case "loaded":
       return {
         ...state,
         loading: false,
+        loadingMore: false,
+        cursor: event.cursor,
         removed: new Set(),
         entries: mergeMessages(event.entries, state.entries, state.removed),
       };
@@ -27,7 +34,7 @@ function reducer(state, event) {
       return {
         ...state,
         entries: state.entries.filter((msg) => msg.id !== event.message_id),
-        removed: state.loading ? new Set(state.removed).add(event.message_id) : state.removed,
+        removed: state.loading || state.loadingMore ? new Set(state.removed).add(event.message_id) : state.removed,
       };
     case "messages_read":
       return { ...state, receipts: { ...state.receipts, [event.user_id]: event } };
@@ -75,9 +82,9 @@ export function useHistory(chat, client, revision) {
     });
 
     dispatch({ type: "loading" });
-    client.history({ id, members }).then(
-      (entries) => {
-        if (active) dispatch({ type: "loaded", entries });
+    client.historyPage({ id, members }).then(
+      (page) => {
+        if (active) dispatch({ type: "loaded", ...page });
       },
       (error) => {
         if (active) dispatch({ type: "failed", error });
@@ -90,11 +97,21 @@ export function useHistory(chat, client, revision) {
     };
   }, [id, members, client, revision]);
 
+  useEffect(() => {
+    if (!state.loadingMore) return;
+    let active = true;
+    client.historyPage({ id, members }, state.cursor).then(
+      page => { if (active) dispatch({ type: "loaded", ...page }); },
+      () => { if (active) dispatch({ type: "olderFailed" }); },
+    );
+    return () => { active = false; };
+  }, [id, members, client, revision, state.cursor, state.loadingMore]);
+
   const lastId = state.entries.at(-1)?.id;
   useEffect(() => {
     if (!lastId || state.loading || state.error) return;
     client.send({ type: "mark_read", chat_id: id, message_id: lastId });
   }, [client, id, lastId, state.loading, state.error]);
 
-  return { ...state, typing };
+  return { ...state, typing, loadOlder: () => dispatch({ type: "older" }) };
 }

@@ -90,7 +90,7 @@ test("a synthetic click grants nothing and one real click opens just one prompt"
   await expect(page.locator(".network-prompt, dialog.network-panel")).toHaveCount(0);
 });
 
-test("a static link works on touch without exposing plugin JS", async ({ app }) => {
+test("a static link works on touch without exposing plugin JS", { tag: "@mobile" }, async ({ app }) => {
   const { page, frame, dialog } = await publish(app,
     '<a href="https://example.test/a?b=c">Visit</a>', "", {
       viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3,

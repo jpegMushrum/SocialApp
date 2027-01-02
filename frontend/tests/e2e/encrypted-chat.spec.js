@@ -63,7 +63,7 @@ test("switching accounts in one browser keeps distinct identities, registrations
   await expect(page.frameLocator(".message iframe").locator("b")).toHaveText("0");
 });
 
-test("a missing copy on a pending device is explained separately from a broken plugin", async ({ app }) => {
+test("a missing copy on a pending device is explained separately from a broken plugin", { tag: "@mobile" }, async ({ app }) => {
   const account = await app.createAccount("pending");
   const first = await app.newPage(account);
   const pending = await app.newPage(account, { viewport: { width: 390, height: 844 } });

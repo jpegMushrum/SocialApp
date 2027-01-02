@@ -5,7 +5,7 @@ const button = (root, name) => root.getByRole("button", { name, exact: true });
 for (const phone of [false, true]) {
   for (const post of [false, true]) {
     const surface = post ? "feed" : "saved messages";
-    test(`${surface} on ${phone ? "phone" : "desktop"} keeps plugin and JS edits after reload`, async ({ app }) => {
+    test(`${surface} on ${phone ? "phone" : "desktop"} keeps plugin and JS edits after reload`, { tag: phone ? ["@mobile"] : [] }, async ({ app }) => {
       const viewport = phone ? { width: 360, height: 760 } : { width: 1440, height: 900 };
       const page = await app.newPage(await app.createAccount("journey"), {
         viewport, isMobile: phone, hasTouch: phone,

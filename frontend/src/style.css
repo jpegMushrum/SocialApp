@@ -753,7 +753,37 @@ input:focus, textarea:focus, .profile-settings select:focus {
 .chat-back { display: none; }
 .chat-header strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
+.history-more,
+.outgoing button {
+  border: 0;
+  background: transparent;
+  color: var(--interactive-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.outgoing button {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.outgoing .message-meta {
+  font-size: 12px;
+}
+
+.history-more {
+  flex: none;
+  align-self: center;
+  min-height: 28px;
+}
+
+.outgoing {
+  max-width: 70%;
+  opacity: 0.8;
+}
+
 .chat-messages {
+  overflow-anchor: none;
   flex: 1;
   overflow-y: overlay;
   padding: 16px 20px;

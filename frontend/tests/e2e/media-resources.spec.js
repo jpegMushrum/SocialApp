@@ -59,7 +59,7 @@ test("a draft cannot upload under an account opened in another tab", async ({ ap
   expect(writes).toEqual([]);
 });
 
-test("pasting a gallery filters the collection, uploads on submit and survives a reload", async ({ app }) => {
+test("pasting a gallery filters the collection, uploads on submit and survives a reload", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("mgal"), { viewport: { width: 390, height: 844 } });
   const uploads = [];
   page.on("request", req => {
@@ -175,6 +175,14 @@ async function sendVideo(page) {
 }
 
 test("a single video in chat fills the available width without a redundant scrollbar", async ({ app }) => {
+  await checkVideoLayout(app, [1280]);
+});
+
+test("video layout survives switching to phone widths and back", { tag: "@mobile" }, async ({ app }) => {
+  await checkVideoLayout(app, [1280, 320, 443, 1280]);
+});
+
+async function checkVideoLayout(app, widths) {
   const page = await app.newPage(await app.createAccount("mfit"));
   const { frame, viewport } = await sendVideo(page);
   const player = frame.locator("video");
@@ -197,7 +205,7 @@ test("a single video in chat fills the available width without a redundant scrol
       gutter: 0, overflow: 0, controlsVisible: true, fits: true, width: Math.round(box.width), fillsPlayer: true,
     });
   }
-  for (const width of [1280, 320, 443, 1280]) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 850 });
     await expectFit();
   }
@@ -217,9 +225,9 @@ test("a single video in chat fills the available width without a redundant scrol
   await expect.poll(() => player.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await player.evaluate(() => document.querySelector("section").remove());
   await expectFit();
-});
+}
 
-test("touch speed and volume menus fit the mobile viewport and preserve playback settings", async ({ app }) => {
+test("touch speed and volume menus fit the mobile viewport and preserve playback settings", { tag: "@mobile" }, async ({ app }) => {
   const page = await app.newPage(await app.createAccount("mphone"), {
     viewport: { width: 360, height: 720 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3,
   });

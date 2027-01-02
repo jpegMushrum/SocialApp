@@ -118,20 +118,20 @@ function tryRefresh() {
 }
 
 async function refreshTokens(refreshToken) {
-  try {
-    const res = await fetch(`${BASE}/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-    if (!res.ok) return false;
-    const data = await res.json();
-    if (localStorage.getItem("refresh_token") !== refreshToken) return false;
-    writeTokens(data.access_token, data.refresh_token);
-    return true;
-  } catch {
-    return false;
-  }
+  const res = await fetch(`${BASE}/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  // Only an explicit refusal ends the session. A transient outage is retryable.
+  if (localStorage.getItem("refresh_token") !== refreshToken) return !!getToken();
+  if ([400, 401, 403].includes(res.status)) return false;
+  if (!res.ok) throw new Error("Session refresh unavailable");
+  const data = await res.json();
+  if (localStorage.getItem("refresh_token") !== refreshToken) return !!getToken();
+  writeTokens(data.access_token, data.refresh_token);
+  return true;
 }
 
 // ─── Auth ───
@@ -253,6 +253,10 @@ export const messenger = {
     if (deviceId) qs.set("device_id", deviceId);
     return request("GET", `/messenger/chats/${chatId}/messages?${qs}`);
   },
+
+  // A rejected WebSocket handshake has no readable HTTP status in the browser.
+  // Use the ordinary authenticated request path to renew expired credentials.
+  checkSession: (signal) => request("GET", "/auth/me", null, signal),
 
   connectWs: (deviceId) => {
     const token = getToken();

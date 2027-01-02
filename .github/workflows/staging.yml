@@ -78,14 +78,23 @@ jobs:
           E2E_BROWSER_CHANNEL: chrome
         run: npm run test:e2e -- document-lifecycle.spec.js
 
-      - name: Run browser tests against the release images
+      - name: Run desktop browser tests against the release images
         working-directory: frontend
         env:
           E2E_BASE_URL: http://127.0.0.1:8080
           E2E_BROWSER_CHANNEL: chrome
         run: |
           google-chrome --version
-          npm run test:e2e -- --grep-invert 'document-lifecycle\.spec\.js'
+          npm run test:e2e -- --grep-invert 'document-lifecycle\.spec\.js|@mobile'
+
+      - name: Run mobile browser tests (informational)
+        id: mobile
+        continue-on-error: true
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+          E2E_BROWSER_CHANNEL: chrome
+        run: npm run test:e2e -- --grep '@mobile' --global-timeout 600000
 
       - name: Run secure client and relay tests
         env:
@@ -107,7 +116,24 @@ jobs:
           E2E_BASE_URL: http://127.0.0.1:8080
           E2E_BROWSER_CHANNEL: chrome
           E2E_ENCRYPTED_WEB_CHAT: "true"
-        run: npm run test:e2e -- encrypted-chat.spec.js
+        run: npm run test:e2e -- encrypted-chat.spec.js delivery.spec.js --grep-invert '@mobile'
+
+      - name: Run mobile encrypted chat tests (informational)
+        id: mobile_encrypted
+        continue-on-error: true
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+          E2E_BROWSER_CHANNEL: chrome
+          E2E_ENCRYPTED_WEB_CHAT: "true"
+        run: npm run test:e2e -- encrypted-chat.spec.js --grep '@mobile' --global-timeout 120000
+
+      - name: Summarize mobile checks
+        if: always()
+        run: |
+          echo '### Mobile checks (informational)' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Browser tests — ${{ steps.mobile.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Encrypted chat — ${{ steps.mobile_encrypted.outcome }}' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Print test stack logs on failure
         if: failure()

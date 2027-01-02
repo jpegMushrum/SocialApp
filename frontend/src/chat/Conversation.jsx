@@ -1,6 +1,6 @@
 import { locale, t } from "../shared/i18n.js";
 import { useDraft } from "../composer/useDraft.js";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import DocumentMenu from "../plugins/DocumentMenu.jsx";
 import TrustBanner from "./TrustBanner.jsx";
 import { readDocument } from "../plugins/document.js";
@@ -70,21 +70,47 @@ function Message({ msg, previous, mine, status, openMenu, group, stopped, chatId
         </div>
         <div className="message-meta">
           <span className="message-time">{time}</span>
-          {mine && <span className={"msg-status " + status} />}
+          {mine && <span className={"msg-status " + status} title={status.includes("read") ? t("Read") : t("Sent")} />}
         </div>
       </div>
     </div>
   );
 }
 
-export default function Conversation({ chat, client, revision, back }) {
+function Outgoing({ item, retry }) {
+  const failed = item.status === "failed" || item.status === "unconfirmed";
+  const label = {
+    sending: t("Sending…"), queued: t("Waiting for connection…"),
+    failed: t("Failed to send message"), unconfirmed: t("Delivery not confirmed"),
+  }[item.status];
+  return (
+    <div className="outgoing message-mine" data-delivery={item.status}>
+      <div className="message-bubble bubble-mine">
+        {item.preview && <div className="message-text">{previewText(item.preview, item.type, item.chatId)}</div>}
+        <div className="message-meta" role="status">
+          {!failed && <span aria-hidden="true">◷</span>}
+          {label}
+          {failed && <button type="button" onClick={() => retry(item.id)}>{t("Retry")}</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function Conversation({ chat, client, revision, back, connected }) {
   const { user, navigate, toast } = useSession();
   const [menu, setMenu] = useState(null);
   // Reloading history on reconnect remounts messages within the same conversation.
   const [stopped] = useState(() => new Set());
   const composer = useDraft(chat.id);
   const list = useRef(null);
-  const { entries, error, loading, receipts, typing } = useHistory(chat, client, revision);
+  const { entries, error, loading, receipts, typing, cursor, loadingMore, olderError, loadOlder } =
+    useHistory(chat, client, revision);
+  const pending = useSyncExternalStore(client.outbox.subscribe, client.outbox.snapshot)
+    .filter(item => item.chatId === chat.id);
+  const pendingId = pending.at(-1)?.id;
+  const anchor = useRef(null);
+  const follow = useRef(true);
   const { mine, read } = readPositions(entries, chat.members, receipts, user.id);
   const lastId = entries.at(-1)?.id;
 
@@ -96,9 +122,28 @@ export default function Conversation({ chat, client, revision, back }) {
     }
   }
 
+  function trackPosition() {
+    const node = list.current;
+    follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 64;
+    if (cursor && !loadingMore && !olderError && node.scrollTop < 80) loadOlder();
+  }
+
   useLayoutEffect(() => {
-    if (!loading) list.current.scrollTop = list.current.scrollHeight;
-  }, [loading, lastId]);
+    if (loading) follow.current = true;
+    else if (follow.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [loading, lastId, pendingId]);
+
+  useLayoutEffect(() => {
+    const node = list.current;
+    if (loadingMore) {
+      const first = node.querySelector("[data-message-id]");
+      if (first) anchor.current = { first, top: first.offsetTop };
+    } else if (anchor.current) {
+      const { first, top } = anchor.current;
+      if (first.isConnected) node.scrollTop += first.offsetTop - top;
+      anchor.current = null;
+    }
+  }, [loadingMore]);
 
   return (
     <>
@@ -129,6 +174,7 @@ export default function Conversation({ chat, client, revision, back }) {
         ) : (
           <strong>{chat.title}</strong>
         )}
+        {!connected && <span className="muted" role="status">{t("Reconnecting…")}</span>}
         {chat.is_group && (
           <span className="muted" style={{ fontSize: 13 }}>
             {" "}
@@ -137,10 +183,15 @@ export default function Conversation({ chat, client, revision, back }) {
         )}
       </div>
       <TrustBanner chat={chat} />
-      <div className="chat-messages" id="chat-messages" ref={list}>
+      <div className="chat-messages" id="chat-messages" ref={list} onScroll={trackPosition}>
+        {cursor && (
+          <button type="button" className="history-more" disabled={loadingMore} onClick={loadOlder}>
+            {olderError ? t("Retry") : loadingMore ? t("Loading messages...") : t("Load older messages")}
+          </button>
+        )}
         {error ? (
           <div className="error-msg">{error.message || t("Failed to load messages")}</div>
-        ) : !loading && !entries.length && chat.is_saved ? (
+        ) : !loading && !entries.length && pending.length ? null : !loading && !entries.length && chat.is_saved ? (
           <div className="saved-empty">
             <span className="saved-mark" aria-hidden="true" />
             <strong>{t("Personal notes and plugins")}</strong>
@@ -165,6 +216,7 @@ export default function Conversation({ chat, client, revision, back }) {
             />
           ))
         )}
+        {pending.map(item => <Outgoing key={item.id} item={item} retry={client.outbox.retry} />)}
       </div>
       <div id="typing-indicator" className="typing-indicator">
         {typing}

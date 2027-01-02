@@ -118,6 +118,8 @@ function ChatItem({ chat, active, select }) {
 export default function Chats({ chatId }) {
   useEffect(() => {
     preloadEditor();
+    // Prepare the default quick-input path while the chat is still online.
+    import("../plugins/editor/quickInput.js").catch(() => {});
   }, []);
   const { chat, user } = useSession();
   const { chats, status, refresh } = useChatList(chat.client, user.id);
@@ -185,6 +187,7 @@ export default function Chats({ chatId }) {
             client={chat.client}
             back={() => setSelected({ key: selected.key + 1 })}
             revision={chat.historyRevision}
+            connected={chat.connected}
           />
         ) : (
           <div className="chat-empty">

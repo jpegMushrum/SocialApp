@@ -11,6 +11,7 @@ export function useConnection(userId, toast) {
   const [banner, setBanner] = useState(null);
   const [error, setError] = useState(null);
   const [revision, setRevision] = useState(0);
+  const [connected, setConnected] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const restart = useCallback(() => setRevision((n) => n + 1), []);
 
@@ -19,13 +20,14 @@ export function useConnection(userId, toast) {
     const signal = AbortSignal.any([controller.signal, auth.sessionSignal()]);
     setError(null);
     setClient(null);
+    setConnected(false);
     setBanner(null);
 
     initializeDevice(userId, keys, signal)
       .then((current) => {
         if (signal.aborted) return;
         setDevice(current);
-        const connection = connect(current, keys, signal, (event) => {
+        const connection = connect(userId, current, keys, signal, (event) => {
           switch (event.type) {
             case "error":
               toast(event.message || "Server error");
@@ -42,7 +44,14 @@ export function useConnection(userId, toast) {
             case "new_device_pending":
               if (!current.plain && event.device_id !== current.id) setBanner(event);
               break;
+            case "disconnected":
+              setConnected(false);
+              break;
+            case "connected":
+              setConnected(true);
+              break;
             case "reconnected":
+              setConnected(true);
               setHistoryRevision((n) => n + 1);
               break;
           }
@@ -64,6 +73,7 @@ export function useConnection(userId, toast) {
     error,
     restart,
     historyRevision,
+    connected,
     dismiss: () => setBanner(null),
     refreshHistory: () => setHistoryRevision((n) => n + 1),
   };

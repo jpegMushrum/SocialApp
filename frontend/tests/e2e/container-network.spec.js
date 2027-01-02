@@ -125,7 +125,7 @@ test("an invalid destination leaves a static error without unusable activity con
   await expect(button(page, "Network activity")).toHaveCount(0);
 });
 
-test("phone activity menu stops a pending transfer without revoking access", async ({ app }) => {
+test("phone activity menu stops a pending transfer without revoking access", { tag: "@mobile" }, async ({ app }) => {
   const page = await draft(app, fetchScript);
   await page.setViewportSize({ width: 360, height: 720 });
   const held = Promise.withResolvers();
